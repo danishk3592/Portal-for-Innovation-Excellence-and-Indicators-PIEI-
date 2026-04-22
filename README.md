@@ -1,17 +1,24 @@
-# innovation
+# Innovation Excellence Portal
 
-A new Flutter project.
+A role-based web dashboard for tracking and analyzing innovation metrics in educational institutions.
 
-## Getting Started
+## 🚀 Features
+- Role-based access (Admin, Faculty, Student)
+- Innovation submission & approval system
+- Analytics dashboard
+- Leaderboard system
+- Report generation
 
-This project is a starting point for a Flutter application.
+## 🛠 Tech Stack
+- Flutter Web
+- Supabase
+- GoRouter
 
-A few resources to get you started if this is your first Flutter project:
+## 📸 Screenshots
+(Add later)
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## 📂 Project Structure
+(Explain briefly)
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## 👨‍💻 Author
+Hannan Ahmed Qureshi
