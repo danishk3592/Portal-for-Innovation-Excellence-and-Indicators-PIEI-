@@ -2,79 +2,155 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_theme.dart';
 import '../../widgets/common/app_layout.dart';
 
-class AnalyticsScreen extends StatelessWidget {
+class AnalyticsScreen extends StatefulWidget {
   final String role;
   const AnalyticsScreen({super.key, required this.role});
 
   @override
+  State<AnalyticsScreen> createState() => _AnalyticsScreenState();
+}
+
+class _AnalyticsScreenState extends State<AnalyticsScreen> {
+  @override
   Widget build(BuildContext context) {
+    final t = TC.of(context);
+
     return AppLayout(
       title: 'Analytics',
-      role: role,
+      role: widget.role,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _buildKpiRow(),
+          _buildKpiRow(context),
           const SizedBox(height: 24),
-          _buildChartsRow(),
+          _buildChartsRow(context),
           const SizedBox(height: 24),
-          _buildComparativeTable(),
+          if (widget.role == 'admin') _buildComparativeTable(context),
+          if (widget.role == 'student') _buildPersonalStats(context),
         ],
       ),
     );
   }
 
-  Widget _buildKpiRow() {
-    final kpis = [
-      {
-        'label': 'Total Papers',
-        'value': '2,845',
-        'trend': '+12%',
-        'color': AppTheme.primary,
-        'icon': Icons.article_outlined,
-      },
-      {
-        'label': 'Patents Filed',
-        'value': '142',
-        'trend': '+5%',
-        'color': AppTheme.secondary,
-        'icon': Icons.military_tech_outlined,
-      },
-      {
-        'label': 'Grants Won',
-        'value': '\$12.4M',
-        'trend': '+8%',
-        'color': AppTheme.warning,
-        'icon': Icons.attach_money,
-      },
-      {
-        'label': 'Startups',
-        'value': '38',
-        'trend': '+24%',
-        'color': AppTheme.accent,
-        'icon': Icons.rocket_launch_outlined,
-      },
-      {
-        'label': 'Awards',
-        'value': '85',
-        'trend': '0%',
-        'color': AppTheme.muted,
-        'icon': Icons.emoji_events_outlined,
-      },
-      {
-        'label': 'Innovation Score',
-        'value': '94.2',
-        'trend': '+3%',
-        'color': AppTheme.primary,
-        'icon': Icons.star_outline,
-      },
-    ];
+  Widget _buildKpiRow(BuildContext context) {
+    final t = TC.of(context);
+
+    final List<Map<String, dynamic>> kpis;
+
+    if (widget.role == 'admin') {
+      kpis = [
+        {
+          'label': 'Total Papers',
+          'value': '2,845',
+          'trend': '+12%',
+          'color': AppTheme.primary,
+          'icon': Icons.article_outlined,
+        },
+        {
+          'label': 'Patents Filed',
+          'value': '142',
+          'trend': '+5%',
+          'color': AppTheme.secondary,
+          'icon': Icons.military_tech_outlined,
+        },
+        {
+          'label': 'Grants Won',
+          'value': '\$12.4M',
+          'trend': '+8%',
+          'color': AppTheme.warning,
+          'icon': Icons.attach_money,
+        },
+        {
+          'label': 'Startups',
+          'value': '38',
+          'trend': '+24%',
+          'color': AppTheme.accent,
+          'icon': Icons.rocket_launch_outlined,
+        },
+        {
+          'label': 'Awards',
+          'value': '85',
+          'trend': '0%',
+          'color': t.muted,
+          'icon': Icons.emoji_events_outlined,
+        },
+        {
+          'label': 'Innovation Score',
+          'value': '94.2',
+          'trend': '+3%',
+          'color': AppTheme.primary,
+          'icon': Icons.star_outline,
+        },
+      ];
+    } else if (widget.role == 'faculty') {
+      kpis = [
+        {
+          'label': 'My Papers',
+          'value': '12',
+          'trend': '+20%',
+          'color': AppTheme.primary,
+          'icon': Icons.article_outlined,
+        },
+        {
+          'label': 'My Patents',
+          'value': '3',
+          'trend': '+100%',
+          'color': AppTheme.secondary,
+          'icon': Icons.military_tech_outlined,
+        },
+        {
+          'label': 'Dept Submissions',
+          'value': '142',
+          'trend': '+8%',
+          'color': AppTheme.warning,
+          'icon': Icons.people_outline,
+        },
+        {
+          'label': 'Pending Reviews',
+          'value': '28',
+          'trend': '-5%',
+          'color': AppTheme.danger,
+          'icon': Icons.hourglass_empty_outlined,
+        },
+      ];
+    } else {
+      kpis = [
+        {
+          'label': 'My Submissions',
+          'value': '12',
+          'trend': '+10%',
+          'color': AppTheme.primary,
+          'icon': Icons.upload_file_outlined,
+        },
+        {
+          'label': 'Approved',
+          'value': '8',
+          'trend': '+5%',
+          'color': AppTheme.accent,
+          'icon': Icons.check_circle_outline,
+        },
+        {
+          'label': 'My Score',
+          'value': '850',
+          'trend': '+15%',
+          'color': AppTheme.secondary,
+          'icon': Icons.star_outline,
+        },
+        {
+          'label': 'Global Rank',
+          'value': '#42',
+          'trend': '+3',
+          'color': AppTheme.warning,
+          'icon': Icons.leaderboard_outlined,
+        },
+      ];
+    }
 
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 6,
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: kpis.length,
         crossAxisSpacing: 12,
         mainAxisSpacing: 12,
         childAspectRatio: 1.5,
@@ -85,10 +161,10 @@ class AnalyticsScreen extends StatelessWidget {
         return Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: AppTheme.card,
+            color: t.card,
             borderRadius: BorderRadius.circular(12),
             boxShadow: [
-              BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8),
+              BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8),
             ],
           ),
           child: Column(
@@ -113,7 +189,7 @@ class AnalyticsScreen extends StatelessWidget {
                     ),
                     child: Text(
                       k['trend'] as String,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 10,
                         color: AppTheme.accent,
                         fontWeight: FontWeight.w600,
@@ -125,14 +201,15 @@ class AnalyticsScreen extends StatelessWidget {
               const Spacer(),
               Text(
                 k['value'] as String,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
+                  color: t.text,
                 ),
               ),
               Text(
                 k['label'] as String,
-                style: const TextStyle(fontSize: 10, color: AppTheme.muted),
+                style: TextStyle(fontSize: 10, color: t.muted),
               ),
             ],
           ),
@@ -141,21 +218,22 @@ class AnalyticsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildChartsRow() {
+  Widget _buildChartsRow(BuildContext context) {
+    final t = TC.of(context);
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Yearly trend chart placeholder
         Expanded(
           flex: 2,
           child: Container(
             height: 300,
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: AppTheme.card,
+              color: t.card,
               borderRadius: BorderRadius.circular(12),
               boxShadow: [
-                BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8),
+                BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8),
               ],
             ),
             child: Column(
@@ -164,19 +242,26 @@ class AnalyticsScreen extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Column(
+                    Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Yearly Growth Trend',
+                          widget.role == 'student'
+                              ? 'My Innovation Trend'
+                              : widget.role == 'faculty'
+                              ? 'Department Trend'
+                              : 'Yearly Growth Trend',
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 15,
+                            color: t.text,
                           ),
                         ),
                         Text(
-                          'Performance metrics over last 5 years',
-                          style: TextStyle(fontSize: 12, color: AppTheme.muted),
+                          widget.role == 'student'
+                              ? 'Your personal performance over time'
+                              : 'Performance metrics over last 5 years',
+                          style: TextStyle(fontSize: 12, color: t.muted),
                         ),
                       ],
                     ),
@@ -185,10 +270,10 @@ class AnalyticsScreen extends StatelessWidget {
                         _Legend(color: AppTheme.primary, label: 'Papers'),
                         const SizedBox(width: 12),
                         _Legend(color: AppTheme.secondary, label: 'Patents'),
-                        const SizedBox(width: 12),
-                        _Legend(color: AppTheme.accent, label: 'Grants'),
-                        const SizedBox(width: 12),
-                        _Legend(color: AppTheme.warning, label: 'Startups'),
+                        if (widget.role != 'student') ...[
+                          const SizedBox(width: 12),
+                          _Legend(color: AppTheme.accent, label: 'Grants'),
+                        ],
                       ],
                     ),
                   ],
@@ -197,14 +282,14 @@ class AnalyticsScreen extends StatelessWidget {
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(
-                      color: AppTheme.bg,
+                      color: t.bg,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Center(
+                    child: Center(
                       child: Text(
                         'fl_chart — Line chart\n(coming soon)',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: AppTheme.muted, fontSize: 13),
+                        style: TextStyle(color: t.muted, fontSize: 13),
                       ),
                     ),
                   ),
@@ -214,20 +299,18 @@ class AnalyticsScreen extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 16),
-        // Right column — dept performance + distribution
         Expanded(
           flex: 1,
           child: Column(
             children: [
-              // Dept performance
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: AppTheme.card,
+                  color: t.card,
                   borderRadius: BorderRadius.circular(12),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
+                      color: Colors.black.withOpacity(0.15),
                       blurRadius: 8,
                     ),
                   ],
@@ -238,50 +321,28 @@ class AnalyticsScreen extends StatelessWidget {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Department Performance',
+                        Text(
+                          widget.role == 'student'
+                              ? 'Your Rank vs Others'
+                              : 'Department Performance',
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 13,
+                            color: t.text,
                           ),
                         ),
-                        TextButton(
-                          onPressed: () {},
-                          child: const Text(
-                            'View All',
-                            style: TextStyle(fontSize: 12),
+                        if (widget.role != 'student')
+                          TextButton(
+                            onPressed: () {},
+                            child: const Text(
+                              'View All',
+                              style: TextStyle(fontSize: 12),
+                            ),
                           ),
-                        ),
                       ],
                     ),
                     const SizedBox(height: 12),
-                    ...[
-                      {
-                        'name': 'Engineering',
-                        'pct': 0.92,
-                        'color': AppTheme.primary,
-                      },
-                      {
-                        'name': 'Science',
-                        'pct': 0.85,
-                        'color': AppTheme.secondary,
-                      },
-                      {
-                        'name': 'Business',
-                        'pct': 0.64,
-                        'color': AppTheme.warning,
-                      },
-                      {
-                        'name': 'Arts & Humanities',
-                        'pct': 0.45,
-                        'color': AppTheme.accent,
-                      },
-                      {
-                        'name': 'Medicine',
-                        'pct': 0.78,
-                        'color': AppTheme.danger,
-                      },
-                    ].map(
+                    ..._getDeptData().map(
                       (d) => Padding(
                         padding: const EdgeInsets.only(bottom: 10),
                         child: Column(
@@ -292,7 +353,7 @@ class AnalyticsScreen extends StatelessWidget {
                               children: [
                                 Text(
                                   d['name'] as String,
-                                  style: const TextStyle(fontSize: 12),
+                                  style: TextStyle(fontSize: 12, color: t.text),
                                 ),
                                 Text(
                                   '${((d['pct'] as double) * 100).toInt()}%',
@@ -308,7 +369,7 @@ class AnalyticsScreen extends StatelessWidget {
                               borderRadius: BorderRadius.circular(4),
                               child: LinearProgressIndicator(
                                 value: d['pct'] as double,
-                                backgroundColor: AppTheme.divider,
+                                backgroundColor: t.div,
                                 valueColor: AlwaysStoppedAnimation<Color>(
                                   d['color'] as Color,
                                 ),
@@ -323,16 +384,14 @@ class AnalyticsScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
-              // Distribution donut placeholder
               Container(
-                height: 140,
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: AppTheme.card,
+                  color: t.card,
                   borderRadius: BorderRadius.circular(12),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withOpacity(0.05),
+                      color: Colors.black.withOpacity(0.15),
                       blurRadius: 8,
                     ),
                   ],
@@ -343,11 +402,12 @@ class AnalyticsScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             'Distribution Type',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 13,
+                              color: t.text,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -371,18 +431,19 @@ class AnalyticsScreen extends StatelessWidget {
                       ),
                     ),
                     Container(
-                      width: 80,
-                      height: 80,
+                      width: 70,
+                      height: 70,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border: Border.all(color: AppTheme.primary, width: 20),
+                        border: Border.all(color: AppTheme.primary, width: 16),
                       ),
-                      child: const Center(
+                      child: Center(
                         child: Text(
                           '3,110',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 9,
                             fontWeight: FontWeight.bold,
+                            color: t.text,
                           ),
                         ),
                       ),
@@ -397,7 +458,26 @@ class AnalyticsScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildComparativeTable() {
+  List<Map<String, dynamic>> _getDeptData() {
+    if (widget.role == 'student') {
+      return [
+        {'name': 'Your Score', 'pct': 0.85, 'color': AppTheme.primary},
+        {'name': 'Class Average', 'pct': 0.62, 'color': AppTheme.secondary},
+        {'name': 'Top Student', 'pct': 0.98, 'color': AppTheme.accent},
+      ];
+    }
+    return [
+      {'name': 'Engineering', 'pct': 0.92, 'color': AppTheme.primary},
+      {'name': 'Science', 'pct': 0.85, 'color': AppTheme.secondary},
+      {'name': 'Business', 'pct': 0.64, 'color': AppTheme.warning},
+      {'name': 'Arts', 'pct': 0.45, 'color': AppTheme.accent},
+      {'name': 'Medicine', 'pct': 0.78, 'color': AppTheme.danger},
+    ];
+  }
+
+  Widget _buildComparativeTable(BuildContext context) {
+    final t = TC.of(context);
+
     final departments = [
       {
         'dept': 'Computer Science & Eng.',
@@ -448,10 +528,10 @@ class AnalyticsScreen extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: AppTheme.card,
+        color: t.card,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8),
+          BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8),
         ],
       ),
       child: Column(
@@ -462,9 +542,13 @@ class AnalyticsScreen extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                const Text(
+                Text(
                   'Comparative Department Analysis',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                    color: t.text,
+                  ),
                 ),
                 ElevatedButton.icon(
                   onPressed: () {},
@@ -480,12 +564,11 @@ class AnalyticsScreen extends StatelessWidget {
               ],
             ),
           ),
-          const Divider(height: 1),
-          // Header
+          Divider(height: 1, color: t.div),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-            color: AppTheme.bg,
-            child: const Row(
+            color: t.bg,
+            child: Row(
               children: [
                 Expanded(
                   flex: 3,
@@ -494,7 +577,7 @@ class AnalyticsScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.muted,
+                      color: t.muted,
                     ),
                   ),
                 ),
@@ -504,7 +587,7 @@ class AnalyticsScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.muted,
+                      color: t.muted,
                     ),
                   ),
                 ),
@@ -514,7 +597,7 @@ class AnalyticsScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.muted,
+                      color: t.muted,
                     ),
                   ),
                 ),
@@ -524,7 +607,7 @@ class AnalyticsScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.muted,
+                      color: t.muted,
                     ),
                   ),
                 ),
@@ -534,7 +617,7 @@ class AnalyticsScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.muted,
+                      color: t.muted,
                     ),
                   ),
                 ),
@@ -544,21 +627,19 @@ class AnalyticsScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.muted,
+                      color: t.muted,
                     ),
                   ),
                 ),
               ],
             ),
           ),
-          const Divider(height: 1),
+          Divider(height: 1, color: t.div),
           ...departments.map(
             (d) => Container(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-              decoration: const BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(color: AppTheme.divider, width: 0.5),
-                ),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: t.div, width: 0.5)),
               ),
               child: Row(
                 children: [
@@ -566,34 +647,35 @@ class AnalyticsScreen extends StatelessWidget {
                     flex: 3,
                     child: Text(
                       d['dept'] as String,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w500,
+                        color: t.text,
                       ),
                     ),
                   ),
                   Expanded(
                     child: Text(
                       d['papers'] as String,
-                      style: const TextStyle(fontSize: 13),
+                      style: TextStyle(fontSize: 13, color: t.text),
                     ),
                   ),
                   Expanded(
                     child: Text(
                       d['patents'] as String,
-                      style: const TextStyle(fontSize: 13),
+                      style: TextStyle(fontSize: 13, color: t.text),
                     ),
                   ),
                   Expanded(
                     child: Text(
                       d['grants'] as String,
-                      style: const TextStyle(fontSize: 13),
+                      style: TextStyle(fontSize: 13, color: t.text),
                     ),
                   ),
                   Expanded(
                     child: Text(
                       d['startups'] as String,
-                      style: const TextStyle(fontSize: 13),
+                      style: TextStyle(fontSize: 13, color: t.text),
                     ),
                   ),
                   Expanded(
@@ -616,9 +698,156 @@ class AnalyticsScreen extends StatelessWidget {
             padding: const EdgeInsets.all(16),
             child: Text(
               'Showing 5 of 12 departments',
-              style: const TextStyle(fontSize: 12, color: AppTheme.muted),
+              style: TextStyle(fontSize: 12, color: t.muted),
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPersonalStats(BuildContext context) {
+    final t = TC.of(context);
+
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: t.card,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'My Submission History',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+              fontSize: 15,
+              color: t.text,
+            ),
+          ),
+          const SizedBox(height: 16),
+          ...[
+            {
+              'title': 'AI-Driven Waste Management',
+              'type': 'Project',
+              'date': 'Oct 24, 2023',
+              'status': 'Approved',
+              'score': '92',
+            },
+            {
+              'title': 'Sustainable Energy Paper',
+              'type': 'Paper',
+              'date': 'Oct 20, 2023',
+              'status': 'Pending',
+              'score': '-',
+            },
+            {
+              'title': 'Neural Network Algorithm',
+              'type': 'Patent',
+              'date': 'Oct 15, 2023',
+              'status': 'Rejected',
+              'score': '-',
+            },
+          ].map((s) {
+            final status = s['status']!;
+            final statusColor = status == 'Approved'
+                ? AppTheme.accent
+                : status == 'Pending'
+                ? AppTheme.warning
+                : AppTheme.danger;
+            return Container(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: t.div, width: 0.5)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: Text(
+                      s['title']!,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        color: t.text,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: t.primary.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        s['type']!,
+                        style: TextStyle(fontSize: 11, color: t.primary),
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      s['date']!,
+                      style: TextStyle(fontSize: 12, color: t.muted),
+                    ),
+                  ),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: statusColor.withOpacity(0.1),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: statusColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            status,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: statusColor,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 60,
+                    child: Text(
+                      s['score']!,
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: t.text,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }),
         ],
       ),
     );
@@ -632,6 +861,7 @@ class _Legend extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = TC.of(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -641,10 +871,7 @@ class _Legend extends StatelessWidget {
           decoration: BoxDecoration(color: color, shape: BoxShape.circle),
         ),
         const SizedBox(width: 4),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 11, color: AppTheme.muted),
-        ),
+        Text(label, style: TextStyle(fontSize: 11, color: t.muted)),
       ],
     );
   }

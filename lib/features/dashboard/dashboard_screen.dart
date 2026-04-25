@@ -12,20 +12,33 @@ class DashboardScreen extends StatelessWidget {
     return AppLayout(
       title: 'Dashboard',
       role: role,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildKpiRow(role),
-          const SizedBox(height: 24),
-          _buildChartsRow(),
-          const SizedBox(height: 24),
-          _buildRecentSubmissions(),
-        ],
-      ),
+      child: _DashboardContent(role: role),
+    );
+  }
+}
+
+class _DashboardContent extends StatelessWidget {
+  final String role;
+  const _DashboardContent({required this.role});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = TC.of(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildKpiRow(context),
+        const SizedBox(height: 24),
+        _buildChartsRow(context),
+        const SizedBox(height: 24),
+        _buildRecentSubmissions(context),
+      ],
     );
   }
 
-  Widget _buildKpiRow(String role) {
+  Widget _buildKpiRow(BuildContext context) {
+    final t = TC.of(context);
     final kpis = _getKpis(role);
     return GridView.builder(
       shrinkWrap: true,
@@ -160,7 +173,9 @@ class DashboardScreen extends StatelessWidget {
     }
   }
 
-  Widget _buildChartsRow() {
+  Widget _buildChartsRow(BuildContext context) {
+    final t = TC.of(context);
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -170,10 +185,10 @@ class DashboardScreen extends StatelessWidget {
             height: 280,
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: AppTheme.card,
+              color: t.card,
               borderRadius: BorderRadius.circular(12),
               boxShadow: [
-                BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8),
+                BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8),
               ],
             ),
             child: Column(
@@ -182,7 +197,7 @@ class DashboardScreen extends StatelessWidget {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Column(
+                    Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
@@ -190,11 +205,12 @@ class DashboardScreen extends StatelessWidget {
                           style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 15,
+                            color: t.text,
                           ),
                         ),
                         Text(
                           'Submissions over time (2019–2025)',
-                          style: TextStyle(color: AppTheme.muted, fontSize: 12),
+                          style: TextStyle(color: t.muted, fontSize: 12),
                         ),
                       ],
                     ),
@@ -218,14 +234,14 @@ class DashboardScreen extends StatelessWidget {
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(
-                      color: AppTheme.bg,
+                      color: t.bg,
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Center(
+                    child: Center(
                       child: Text(
                         'Chart coming soon\n(fl_chart integration)',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: AppTheme.muted),
+                        style: TextStyle(color: t.muted),
                       ),
                     ),
                   ),
@@ -241,25 +257,29 @@ class DashboardScreen extends StatelessWidget {
             height: 280,
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
-              color: AppTheme.card,
+              color: t.card,
               borderRadius: BorderRadius.circular(12),
               boxShadow: [
-                BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8),
+                BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8),
               ],
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
+                Text(
                   'Department Comparison',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                    color: t.text,
+                  ),
                 ),
-                const Text(
+                Text(
                   'Contribution by Faculty',
-                  style: TextStyle(color: AppTheme.muted, fontSize: 12),
+                  style: TextStyle(color: t.muted, fontSize: 12),
                 ),
                 const SizedBox(height: 16),
-                ..._deptData().map((dept) => _buildDeptBar(dept)),
+                ..._deptData().map((dept) => _buildDeptBar(context, dept)),
               ],
             ),
           ),
@@ -275,7 +295,9 @@ class DashboardScreen extends StatelessWidget {
     {'name': 'Business', 'percent': 0.08, 'color': AppTheme.accent},
   ];
 
-  Widget _buildDeptBar(Map<String, dynamic> dept) {
+  Widget _buildDeptBar(BuildContext context, Map<String, dynamic> dept) {
+    final t = TC.of(context);
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
@@ -286,7 +308,7 @@ class DashboardScreen extends StatelessWidget {
             children: [
               Text(
                 dept['name'] as String,
-                style: const TextStyle(fontSize: 12),
+                style: TextStyle(fontSize: 12, color: t.muted),
               ),
               Text(
                 '${((dept['percent'] as double) * 100).toInt()}%',
@@ -302,7 +324,7 @@ class DashboardScreen extends StatelessWidget {
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
               value: dept['percent'] as double,
-              backgroundColor: AppTheme.divider,
+              backgroundColor: t.div,
               valueColor: AlwaysStoppedAnimation<Color>(dept['color'] as Color),
               minHeight: 8,
             ),
@@ -312,7 +334,9 @@ class DashboardScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildRecentSubmissions() {
+  Widget _buildRecentSubmissions(BuildContext context) {
+    final t = TC.of(context);
+
     final submissions = [
       {
         'title': 'AI-Driven Crop Monitoring System',
@@ -351,10 +375,10 @@ class DashboardScreen extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppTheme.card,
+        color: t.card,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8),
+          BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8),
         ],
       ),
       child: Column(
@@ -363,31 +387,35 @@ class DashboardScreen extends StatelessWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Column(
+              Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'Recent Submissions',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 15,
+                      color: t.text,
+                    ),
                   ),
                   Text(
                     'Manage latest innovation entries',
-                    style: TextStyle(color: AppTheme.muted, fontSize: 12),
+                    style: TextStyle(color: t.muted, fontSize: 12),
                   ),
                 ],
               ),
               Row(
                 children: [
-                  _buildFilterChip('All Departments'),
+                  _buildFilterChip(context, 'All Departments'),
                   const SizedBox(width: 8),
-                  _buildFilterChip('All Status'),
+                  _buildFilterChip(context, 'All Status'),
                 ],
               ),
             ],
           ),
           const SizedBox(height: 16),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(
               children: [
                 Expanded(
@@ -397,7 +425,7 @@ class DashboardScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.muted,
+                      color: t.muted,
                     ),
                   ),
                 ),
@@ -408,7 +436,7 @@ class DashboardScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.muted,
+                      color: t.muted,
                     ),
                   ),
                 ),
@@ -419,7 +447,7 @@ class DashboardScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.muted,
+                      color: t.muted,
                     ),
                   ),
                 ),
@@ -430,7 +458,7 @@ class DashboardScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.muted,
+                      color: t.muted,
                     ),
                   ),
                 ),
@@ -441,38 +469,42 @@ class DashboardScreen extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      color: AppTheme.muted,
+                      color: t.muted,
                     ),
                   ),
                 ),
               ],
             ),
           ),
-          const Divider(),
-          ...submissions.map((s) => _buildSubmissionRow(s)),
+          Divider(color: t.div),
+          ...submissions.map((s) => _buildSubmissionRow(context, s)),
         ],
       ),
     );
   }
 
-  Widget _buildFilterChip(String label) {
+  Widget _buildFilterChip(BuildContext context, String label) {
+    final t = TC.of(context);
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        border: Border.all(color: AppTheme.divider),
+        border: Border.all(color: t.div),
         borderRadius: BorderRadius.circular(6),
       ),
       child: Row(
         children: [
-          Text(label, style: const TextStyle(fontSize: 12)),
+          Text(label, style: TextStyle(fontSize: 12, color: t.muted)),
           const SizedBox(width: 4),
-          const Icon(Icons.keyboard_arrow_down, size: 14),
+          Icon(Icons.keyboard_arrow_down, size: 14, color: t.muted),
         ],
       ),
     );
   }
 
-  Widget _buildSubmissionRow(Map<String, String> s) {
+  Widget _buildSubmissionRow(BuildContext context, Map<String, String> s) {
+    final t = TC.of(context);
+
     final status = s['status']!;
     final statusColor = status == 'Approved'
         ? AppTheme.accent
@@ -491,35 +523,39 @@ class DashboardScreen extends StatelessWidget {
               children: [
                 Text(
                   s['title']!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
+                    color: t.text,
                   ),
                 ),
                 Text(
                   'ID: ${s['id']}',
-                  style: const TextStyle(fontSize: 11, color: AppTheme.muted),
+                  style: TextStyle(fontSize: 11, color: t.muted),
                 ),
               ],
             ),
           ),
           Expanded(
             flex: 2,
-            child: Text(s['applicant']!, style: const TextStyle(fontSize: 13)),
+            child: Text(
+              s['applicant']!,
+              style: TextStyle(fontSize: 13, color: t.text),
+            ),
           ),
           Expanded(
             flex: 1,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: AppTheme.primary.withOpacity(0.1),
+                color: t.primary.withOpacity(0.1),
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Text(
                 s['department']!,
                 style: TextStyle(
                   fontSize: 11,
-                  color: AppTheme.primary,
+                  color: t.primary,
                   fontWeight: FontWeight.w500,
                 ),
               ),
@@ -529,7 +565,7 @@ class DashboardScreen extends StatelessWidget {
             flex: 1,
             child: Text(
               s['date']!,
-              style: const TextStyle(fontSize: 12, color: AppTheme.muted),
+              style: TextStyle(fontSize: 12, color: t.muted),
             ),
           ),
           Expanded(

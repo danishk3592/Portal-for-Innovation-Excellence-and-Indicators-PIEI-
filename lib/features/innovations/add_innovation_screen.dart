@@ -38,6 +38,8 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final t = TC.of(context);
+
     return AppLayout(
       title: 'Add Innovation',
       role: widget.role,
@@ -51,6 +53,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _buildCard(
+                    context,
                     title: 'Innovation Details',
                     subtitle:
                         'Fill in the information below to submit a new innovation record.',
@@ -60,6 +63,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                         _buildLabel('Innovation Title'),
                         TextFormField(
                           decoration: _inputDec(
+                            context,
                             'e.g. AI-Driven Agricultural Monitoring System',
                           ),
                           validator: (v) => v!.isEmpty ? 'Required' : null,
@@ -73,18 +77,18 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                                 children: [
                                   _buildLabel('Innovation Type'),
                                   DropdownButtonFormField<String>(
-                                    value: selectedType,
+                                    initialValue: selectedType,
                                     hint: const Text(
                                       'Select a type',
                                       style: TextStyle(fontSize: 13),
                                     ),
-                                    decoration: _inputDec(''),
+                                    decoration: _inputDec(context, ''),
                                     items: types
                                         .map(
-                                          (t) => DropdownMenuItem(
-                                            value: t,
+                                          (tp) => DropdownMenuItem(
+                                            value: tp,
                                             child: Text(
-                                              t,
+                                              tp,
                                               style: const TextStyle(
                                                 fontSize: 13,
                                               ),
@@ -107,12 +111,12 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                                 children: [
                                   _buildLabel('Department'),
                                   DropdownButtonFormField<String>(
-                                    value: selectedDept,
+                                    initialValue: selectedDept,
                                     hint: const Text(
                                       'Select department',
                                       style: TextStyle(fontSize: 13),
                                     ),
-                                    decoration: _inputDec(''),
+                                    decoration: _inputDec(context, ''),
                                     items: departments
                                         .map(
                                           (d) => DropdownMenuItem(
@@ -142,6 +146,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                           maxLines: 4,
                           maxLength: 500,
                           decoration: _inputDec(
+                            context,
                             'Describe the core functionality and impact of the innovation...',
                           ),
                           validator: (v) => v!.isEmpty ? 'Required' : null,
@@ -151,6 +156,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                   ),
                   const SizedBox(height: 16),
                   _buildCard(
+                    context,
                     title: 'Contributors',
                     trailing: TextButton.icon(
                       onPressed: () => setState(
@@ -172,6 +178,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                               Expanded(
                                 child: TextFormField(
                                   decoration: _inputDec(
+                                    context,
                                     i == 0
                                         ? 'Dr. Alex Morgan'
                                         : 'Enter collaborator name',
@@ -182,6 +189,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                               Expanded(
                                 child: TextFormField(
                                   decoration: _inputDec(
+                                    context,
                                     i == 0
                                         ? 'Lead Researcher'
                                         : 'e.g. Co-Author',
@@ -208,6 +216,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                   ),
                   const SizedBox(height: 16),
                   _buildCard(
+                    context,
                     title: 'Supporting Documents',
                     child: Column(
                       children: [
@@ -216,18 +225,18 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                           padding: const EdgeInsets.all(32),
                           decoration: BoxDecoration(
                             border: Border.all(
-                              color: AppTheme.divider,
+                              color: t.div,
                               style: BorderStyle.solid,
                             ),
                             borderRadius: BorderRadius.circular(8),
-                            color: AppTheme.bg,
+                            color: t.bg,
                           ),
                           child: Column(
                             children: [
                               Icon(
                                 Icons.cloud_upload_outlined,
                                 size: 36,
-                                color: AppTheme.muted,
+                                color: t.muted,
                               ),
                               const SizedBox(height: 8),
                               const Text(
@@ -237,18 +246,16 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                                   fontWeight: FontWeight.w500,
                                 ),
                               ),
-                              const Text(
+                              Text(
                                 'PDF, DOCX, JPG up to 10MB',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  color: AppTheme.muted,
-                                ),
+                                style: TextStyle(fontSize: 11, color: t.muted),
                               ),
                             ],
                           ),
                         ),
                         const SizedBox(height: 12),
                         _buildUploadedFile(
+                          context,
                           'Initial_Proposal_Draft_v1.pdf',
                           '2.4 MB',
                         ),
@@ -257,6 +264,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                   ),
                   const SizedBox(height: 16),
                   _buildCard(
+                    context,
                     title: 'Additional Info',
                     child: Row(
                       children: [
@@ -267,7 +275,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                               _buildLabel('Funding Amount Needed (\$)'),
                               TextFormField(
                                 keyboardType: TextInputType.number,
-                                decoration: _inputDec('\$ 0.00'),
+                                decoration: _inputDec(context, '\$ 0.00'),
                               ),
                             ],
                           ),
@@ -280,6 +288,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                               _buildLabel('Keywords'),
                               TextFormField(
                                 decoration: _inputDec(
+                                  context,
                                   'Add tag and press Enter',
                                 ),
                               ),
@@ -315,7 +324,6 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                     ),
                   ),
                   const SizedBox(height: 24),
-                  // Action buttons
                   Row(
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
@@ -344,20 +352,23 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
     );
   }
 
-  Widget _buildCard({
+  Widget _buildCard(
+    BuildContext context, {
     required String title,
     String? subtitle,
     Widget? trailing,
     required Widget child,
   }) {
+    final t = TC.of(context);
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: AppTheme.card,
+        color: t.card,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8),
+          BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8),
         ],
       ),
       child: Column(
@@ -371,18 +382,16 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.bold,
+                      color: t.text,
                     ),
                   ),
                   if (subtitle != null)
                     Text(
                       subtitle,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppTheme.muted,
-                      ),
+                      style: TextStyle(fontSize: 12, color: t.muted),
                     ),
                 ],
               ),
@@ -406,24 +415,28 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
     );
   }
 
-  InputDecoration _inputDec(String hint) {
+  InputDecoration _inputDec(BuildContext context, String hint) {
+    final t = TC.of(context);
+
     return InputDecoration(
       hintText: hint,
-      hintStyle: const TextStyle(fontSize: 13, color: AppTheme.muted),
+      hintStyle: TextStyle(fontSize: 13, color: t.muted),
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(8),
-        borderSide: const BorderSide(color: AppTheme.divider),
+        borderSide: BorderSide(color: t.div),
       ),
     );
   }
 
-  Widget _buildUploadedFile(String name, String size) {
+  Widget _buildUploadedFile(BuildContext context, String name, String size) {
+    final t = TC.of(context);
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        border: Border.all(color: AppTheme.divider),
+        border: Border.all(color: t.div),
         borderRadius: BorderRadius.circular(8),
       ),
       child: Row(
@@ -450,7 +463,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                 ),
                 Text(
                   '$size • Uploaded just now',
-                  style: const TextStyle(fontSize: 11, color: AppTheme.muted),
+                  style: TextStyle(fontSize: 11, color: t.muted),
                 ),
               ],
             ),

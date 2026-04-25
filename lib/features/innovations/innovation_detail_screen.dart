@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import '../../core/constants/app_theme.dart';
 import '../../widgets/common/app_layout.dart';
 
@@ -38,6 +37,7 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final t = TC.of(context);
     final s = widget.submission;
     final status = s['status'] ?? 'Pending';
     final statusColor = status == 'Approved'
@@ -62,11 +62,11 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                 Container(
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
-                    color: AppTheme.card,
+                    color: t.card,
                     borderRadius: BorderRadius.circular(12),
                     boxShadow: [
                       BoxShadow(
-                        color: Colors.black.withOpacity(0.05),
+                        color: Colors.black.withOpacity(0.15),
                         blurRadius: 8,
                       ),
                     ],
@@ -90,7 +90,6 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                             label: s['department'] ?? 'Engineering',
                             color: AppTheme.accent,
                           ),
-
                           if (widget.role == 'admin' ||
                               widget.role == 'faculty') ...[
                             OutlinedButton.icon(
@@ -143,15 +142,17 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                       const SizedBox(height: 16),
                       Text(
                         s['title'] ?? 'Innovation Title',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.bold,
+                          color: t.text,
                         ),
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 16),
+
                 // Description card
                 _SectionCard(
                   title: 'Project Description',
@@ -159,21 +160,21 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
+                      Text(
                         'This project proposes a novel approach to decentralized energy distribution using nano-grid technology. By leveraging advanced solar photovoltaic cells combined with a proprietary AI-driven load balancing algorithm, we aim to provide sustainable and reliable power to off-grid communities.',
                         style: TextStyle(
                           fontSize: 13,
                           height: 1.7,
-                          color: Color(0xFF374151),
+                          color: t.text,
                         ),
                       ),
                       const SizedBox(height: 12),
-                      const Text(
+                      Text(
                         'The core innovation lies in the "swarm intelligence" of the grid nodes, allowing them to dynamically reroute power based on consumption patterns. Initial simulations show a 40% increase in efficiency compared to traditional micro-grids.',
                         style: TextStyle(
                           fontSize: 13,
                           height: 1.7,
-                          color: Color(0xFF374151),
+                          color: t.text,
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -220,6 +221,7 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
+
                 // Documents card
                 _SectionCard(
                   title: 'Supporting Documents',
@@ -247,6 +249,7 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
+
                 // Review & feedback card
                 _SectionCard(
                   title: 'Review & Feedback',
@@ -312,12 +315,12 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
             ),
           ),
           const SizedBox(width: 16),
+
           // Right — sidebar
           SizedBox(
             width: 260,
             child: Column(
               children: [
-                // Contributors
                 _SectionCard(
                   title: 'Contributors',
                   icon: Icons.people_outline,
@@ -339,7 +342,6 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                // Activity timeline
                 _SectionCard(
                   title: 'Activity Timeline',
                   icon: Icons.timeline_outlined,
@@ -364,17 +366,17 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                // Impact score
+                // Impact score — always primary gradient, no theme swap needed
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
                     color: AppTheme.primary,
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Column(
+                  child: const Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Row(
+                      Row(
                         children: [
                           Icon(
                             Icons.trending_up,
@@ -391,8 +393,8 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
+                      SizedBox(height: 8),
+                      Text(
                         '92',
                         style: TextStyle(
                           color: Colors.white,
@@ -400,12 +402,12 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                           fontWeight: FontWeight.bold,
                         ),
                       ),
-                      const Text(
+                      Text(
                         '/ 100',
                         style: TextStyle(color: Colors.white70, fontSize: 13),
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
+                      SizedBox(height: 8),
+                      Text(
                         'Top 5% of submissions this semester based on feasibility and innovation.',
                         style: TextStyle(
                           color: Colors.white70,
@@ -450,6 +452,8 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
   }
 }
 
+// ── Supporting widgets ──────────────────────────────────────────────────────
+
 class _StatusPill extends StatelessWidget {
   final String label;
   final Color color;
@@ -483,22 +487,27 @@ class _MetaItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = TC.of(context);
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 10,
-              color: AppTheme.muted,
+              color: t.muted,
               fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 2),
           Text(
             value,
-            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: t.text,
+            ),
           ),
         ],
       ),
@@ -518,14 +527,15 @@ class _SectionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = TC.of(context);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppTheme.card,
+        color: t.card,
         borderRadius: BorderRadius.circular(12),
         boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8),
+          BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8),
         ],
       ),
       child: Column(
@@ -533,13 +543,14 @@ class _SectionCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, size: 16, color: AppTheme.primary),
+              Icon(icon, size: 16, color: t.primary),
               const SizedBox(width: 8),
               Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.bold,
+                  color: t.text,
                 ),
               ),
             ],
@@ -564,21 +575,18 @@ class _DocumentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = TC.of(context);
     return Expanded(
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          border: Border.all(color: AppTheme.divider),
+          border: Border.all(color: t.div),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(
-              Icons.insert_drive_file_outlined,
-              color: AppTheme.primary,
-              size: 24,
-            ),
+            Icon(Icons.insert_drive_file_outlined, color: t.primary, size: 24),
             const SizedBox(height: 8),
             Text(
               name,
@@ -586,7 +594,7 @@ class _DocumentTile extends StatelessWidget {
             ),
             Text(
               '$size • Uploaded $daysAgo days ago',
-              style: const TextStyle(fontSize: 10, color: AppTheme.muted),
+              style: TextStyle(fontSize: 10, color: t.muted),
             ),
           ],
         ),
@@ -601,6 +609,7 @@ class _CommentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = TC.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(
@@ -608,10 +617,10 @@ class _CommentTile extends StatelessWidget {
         children: [
           CircleAvatar(
             radius: 16,
-            backgroundColor: AppTheme.primary.withOpacity(0.2),
+            backgroundColor: t.primary.withOpacity(0.2),
             child: Text(
               comment['author']![0],
-              style: TextStyle(color: AppTheme.primary, fontSize: 12),
+              style: TextStyle(color: t.primary, fontSize: 12),
             ),
           ),
           const SizedBox(width: 12),
@@ -623,9 +632,10 @@ class _CommentTile extends StatelessWidget {
                   children: [
                     Text(
                       comment['author']!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontWeight: FontWeight.w600,
                         fontSize: 13,
+                        color: t.text,
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -635,32 +645,25 @@ class _CommentTile extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: AppTheme.primary.withOpacity(0.1),
+                        color: t.primary.withOpacity(0.1),
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
                         comment['role']!,
-                        style: TextStyle(fontSize: 10, color: AppTheme.primary),
+                        style: TextStyle(fontSize: 10, color: t.primary),
                       ),
                     ),
                     const Spacer(),
                     Text(
                       comment['time']!,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppTheme.muted,
-                      ),
+                      style: TextStyle(fontSize: 11, color: t.muted),
                     ),
                   ],
                 ),
                 const SizedBox(height: 4),
                 Text(
                   comment['text']!,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    height: 1.5,
-                    color: Color(0xFF374151),
-                  ),
+                  style: TextStyle(fontSize: 13, height: 1.5, color: t.text),
                 ),
                 const SizedBox(height: 4),
                 Row(
@@ -694,6 +697,7 @@ class _ContributorTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = TC.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
@@ -712,15 +716,13 @@ class _ContributorTile extends StatelessWidget {
             children: [
               Text(
                 name,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w500,
+                  color: t.text,
                 ),
               ),
-              Text(
-                role,
-                style: const TextStyle(fontSize: 11, color: AppTheme.muted),
-              ),
+              Text(role, style: TextStyle(fontSize: 11, color: t.muted)),
             ],
           ),
         ],
@@ -741,6 +743,7 @@ class _TimelineItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final t = TC.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(
@@ -752,11 +755,11 @@ class _TimelineItem extends StatelessWidget {
                 width: 10,
                 height: 10,
                 decoration: BoxDecoration(
-                  color: AppTheme.primary,
+                  color: t.primary,
                   shape: BoxShape.circle,
                 ),
               ),
-              Container(width: 1, height: 30, color: AppTheme.divider),
+              Container(width: 1, height: 30, color: t.div),
             ],
           ),
           const SizedBox(width: 12),
@@ -766,19 +769,14 @@ class _TimelineItem extends StatelessWidget {
               children: [
                 Text(
                   label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
+                    color: t.text,
                   ),
                 ),
-                Text(
-                  sub,
-                  style: const TextStyle(fontSize: 11, color: AppTheme.muted),
-                ),
-                Text(
-                  time,
-                  style: const TextStyle(fontSize: 10, color: AppTheme.muted),
-                ),
+                Text(sub, style: TextStyle(fontSize: 11, color: t.muted)),
+                Text(time, style: TextStyle(fontSize: 10, color: t.muted)),
               ],
             ),
           ),
