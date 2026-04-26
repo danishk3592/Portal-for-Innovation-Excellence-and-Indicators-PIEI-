@@ -234,7 +234,6 @@ class _NavItem extends StatelessWidget {
 }
 
 // ─── TopBar ──────────────────────────────────────────────────────────────────
-
 class _TopBar extends StatefulWidget {
   final String title;
   final String role;
@@ -246,8 +245,10 @@ class _TopBar extends StatefulWidget {
 
 class _TopBarState extends State<_TopBar> {
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocus = FocusNode();
   final LayerLink _layerLink = LayerLink();
   OverlayEntry? _overlayEntry;
+  List<Map<String, dynamic>> _results = [];
 
   final List<Map<String, dynamic>> _allPages = [
     {
@@ -292,85 +293,136 @@ class _TopBarState extends State<_TopBar> {
     },
   ];
 
-  List<Map<String, dynamic>> _getResults(String query) {
-    if (query.isEmpty) return [];
-    return _allPages
-        .where(
-          (p) => (p['label'] as String).toLowerCase().contains(
-            query.toLowerCase(),
-          ),
-        )
-        .toList();
+  void _onSearch(String query) {
+    setState(() {
+      _results = query.isEmpty
+          ? []
+          : _allPages
+                .where(
+                  (p) => (p['label'] as String).toLowerCase().contains(
+                    query.toLowerCase(),
+                  ),
+                )
+                .toList();
+    });
+    if (_results.isEmpty) {
+      _removeOverlay();
+    } else {
+      _buildOverlay();
+    }
   }
 
-  void _showOverlay(List<Map<String, dynamic>> results, bool isDark) {
+  void _buildOverlay() {
     _removeOverlay();
-    if (results.isEmpty) return;
+    if (_results.isEmpty) return;
 
+    final isDark = ThemeNotifier.isDark(context);
     final cardColor = isDark ? AppTheme.darkCard : AppTheme.card;
     final borderColor = isDark ? AppTheme.darkDivider : AppTheme.divider;
     final textColor = isDark ? AppTheme.darkText : const Color(0xFF111827);
     final mutedColor = isDark ? AppTheme.darkMuted : AppTheme.muted;
     final iconColor = isDark ? AppTheme.darkPrimary : AppTheme.primary;
 
+    // Capture everything needed before entering overlay builder
+    final router = GoRouter.of(context);
+    final role = widget.role;
+    final results = List<Map<String, dynamic>>.from(_results);
+
     _overlayEntry = OverlayEntry(
-      builder: (ctx) => GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onTap: _removeOverlay,
-        child: Stack(
-          children: [
-            CompositedTransformFollower(
-              link: _layerLink,
-              showWhenUnlinked: false,
-              offset: const Offset(0, 40),
-              child: Material(
-                elevation: 8,
+      builder: (_) => CompositedTransformFollower(
+        link: _layerLink,
+        showWhenUnlinked: false,
+        offset: const Offset(0, 44),
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: Material(
+            elevation: 16,
+            shadowColor: Colors.black54,
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              width: 260,
+              constraints: const BoxConstraints(maxHeight: 300),
+              decoration: BoxDecoration(
                 color: cardColor,
                 borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  width: 220,
-                  constraints: const BoxConstraints(maxHeight: 220),
-                  decoration: BoxDecoration(
-                    color: cardColor,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: borderColor),
-                  ),
-                  child: ListView(
-                    shrinkWrap: true,
-                    padding: const EdgeInsets.symmetric(vertical: 4),
-                    children: results.map((p) {
-                      return ListTile(
-                        dense: true,
-                        leading: Icon(
-                          p['icon'] as IconData,
-                          size: 16,
-                          color: iconColor,
+                border: Border.all(color: borderColor),
+              ),
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                itemCount: results.length,
+                separatorBuilder: (_, __) =>
+                    Divider(height: 1, color: borderColor),
+                itemBuilder: (_, i) {
+                  final p = results[i];
+                  return MouseRegion(
+                    cursor: SystemMouseCursors.click,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      // Use onTapDown — fires BEFORE any dismissal logic
+                      onTapDown: (_) {
+                        _removeOverlay();
+                        _searchController.clear();
+                        setState(() => _results = []);
+                        _searchFocus.unfocus();
+                        router.go(p['route'] as String, extra: role);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
                         ),
-                        title: Text(
-                          p['label'] as String,
-                          style: TextStyle(fontSize: 13, color: textColor),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: iconColor.withOpacity(0.1),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Icon(
+                                p['icon'] as IconData,
+                                size: 14,
+                                color: iconColor,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    p['label'] as String,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                      color: textColor,
+                                    ),
+                                  ),
+                                  Text(
+                                    p['route'] as String,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: mutedColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(Icons.north_west, size: 12, color: mutedColor),
+                          ],
                         ),
-                        subtitle: Text(
-                          p['route'] as String,
-                          style: TextStyle(fontSize: 10, color: mutedColor),
-                        ),
-                        onTap: () {
-                          _removeOverlay();
-                          _searchController.clear();
-                          GoRouter.of(
-                            context,
-                          ).go(p['route'] as String, extra: widget.role);
-                        },
-                      );
-                    }).toList(),
-                  ),
-                ),
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
+
     Overlay.of(context).insert(_overlayEntry!);
   }
 
@@ -379,24 +431,31 @@ class _TopBarState extends State<_TopBar> {
     _overlayEntry = null;
   }
 
+  void _clearSearch() {
+    _removeOverlay();
+    _searchController.clear();
+    setState(() => _results = []);
+    _searchFocus.unfocus();
+  }
+
   @override
   void dispose() {
     _removeOverlay();
     _searchController.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final isDark = ThemeNotifier.isDark(context);
-
     final barBg = isDark ? AppTheme.darkCard : AppTheme.card;
     final barBorder = isDark ? AppTheme.darkDivider : AppTheme.divider;
     final searchBg = isDark ? AppTheme.darkSurface : AppTheme.bg;
-    final searchBord = isDark ? AppTheme.darkDivider : AppTheme.divider;
     final hintColor = isDark ? AppTheme.darkMuted : AppTheme.muted;
     final titleColor = isDark ? AppTheme.darkText : const Color(0xFF111827);
     final iconColor = isDark ? AppTheme.darkMuted : Colors.black54;
+    final borderColor = isDark ? AppTheme.darkDivider : AppTheme.divider;
 
     return Container(
       height: 64,
@@ -417,36 +476,34 @@ class _TopBarState extends State<_TopBar> {
           ),
           const Spacer(),
 
-          // Search
+          // Search field with LayerLink for overlay positioning
           CompositedTransformTarget(
             link: _layerLink,
             child: SizedBox(
-              width: 220,
+              width: 260,
               height: 36,
               child: Container(
                 decoration: BoxDecoration(
                   color: searchBg,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: searchBord),
+                  border: Border.all(color: borderColor),
                 ),
                 child: TextField(
                   controller: _searchController,
+                  focusNode: _searchFocus,
                   style: TextStyle(fontSize: 13, color: titleColor),
-                  onChanged: (v) {
-                    final results = _getResults(v);
-                    if (v.isEmpty)
-                      _removeOverlay();
-                    else
-                      _showOverlay(results, isDark);
-                  },
-                  onTapOutside: (_) {
-                    _removeOverlay();
-                    _searchController.clear();
-                  },
+                  onChanged: _onSearch,
+                  onTapOutside: (_) => _clearSearch(),
                   decoration: InputDecoration(
                     hintText: 'Search pages...',
                     hintStyle: TextStyle(fontSize: 13, color: hintColor),
                     prefixIcon: Icon(Icons.search, size: 18, color: hintColor),
+                    suffixIcon: _searchController.text.isNotEmpty
+                        ? IconButton(
+                            icon: Icon(Icons.close, size: 14, color: hintColor),
+                            onPressed: _clearSearch,
+                          )
+                        : null,
                     border: InputBorder.none,
                     contentPadding: const EdgeInsets.symmetric(vertical: 8),
                   ),
@@ -468,7 +525,6 @@ class _TopBarState extends State<_TopBar> {
           ),
 
           const SizedBox(width: 8),
-
           _ProfileMenu(role: widget.role),
         ],
       ),

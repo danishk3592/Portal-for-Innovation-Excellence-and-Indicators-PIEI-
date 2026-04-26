@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../app.dart';
 import '../../core/constants/app_theme.dart';
 import '../../widgets/common/app_layout.dart';
 import '../../widgets/common/kpi_card.dart';
@@ -17,14 +18,100 @@ class DashboardScreen extends StatelessWidget {
   }
 }
 
-class _DashboardContent extends StatelessWidget {
+class _DashboardContent extends StatefulWidget {
   final String role;
   const _DashboardContent({required this.role});
 
   @override
-  Widget build(BuildContext context) {
-    final t = TC.of(context);
+  State<_DashboardContent> createState() => _DashboardContentState();
+}
 
+class _DashboardContentState extends State<_DashboardContent> {
+  String _selectedDept = 'All Departments';
+  String _selectedStatus = 'All Status';
+
+  // Full dummy submissions list
+  final List<Map<String, String>> _allSubmissions = [
+    {
+      'title': 'AI-Driven Crop Monitoring System',
+      'id': '#INN-2024-001',
+      'applicant': 'Sarah Johnson',
+      'department': 'Engineering',
+      'date': 'Oct 24, 2023',
+      'status': 'Approved',
+    },
+    {
+      'title': 'Sustainable Polymer Research',
+      'id': '#INN-2024-002',
+      'applicant': 'David Chen',
+      'department': 'Science',
+      'date': 'Oct 23, 2023',
+      'status': 'Pending',
+    },
+    {
+      'title': 'Urban Mobility Solutions',
+      'id': '#INN-2024-003',
+      'applicant': 'Marcus Johnson',
+      'department': 'Business',
+      'date': 'Oct 21, 2023',
+      'status': 'Rejected',
+    },
+    {
+      'title': 'Abstract Art Cognition Study',
+      'id': '#INN-2024-004',
+      'applicant': 'Emily Stone',
+      'department': 'Arts',
+      'date': 'Oct 20, 2023',
+      'status': 'Approved',
+    },
+    {
+      'title': 'Neural Network Optimization',
+      'id': '#INN-2024-005',
+      'applicant': 'Alex Kim',
+      'department': 'Engineering',
+      'date': 'Oct 18, 2023',
+      'status': 'Pending',
+    },
+    {
+      'title': 'Quantum Computing Research',
+      'id': '#INN-2024-006',
+      'applicant': 'Dr. Priya Sharma',
+      'department': 'Science',
+      'date': 'Oct 16, 2023',
+      'status': 'Approved',
+    },
+    {
+      'title': 'Smart Supply Chain App',
+      'id': '#INN-2024-007',
+      'applicant': 'James Park',
+      'department': 'Business',
+      'date': 'Oct 14, 2023',
+      'status': 'Rejected',
+    },
+    {
+      'title': 'Digital Art Exhibition Platform',
+      'id': '#INN-2024-008',
+      'applicant': 'Zara Ahmed',
+      'department': 'Arts',
+      'date': 'Oct 12, 2023',
+      'status': 'Pending',
+    },
+  ];
+
+  // Filtered list based on selected dept and status
+  List<Map<String, String>> get _filteredSubmissions {
+    return _allSubmissions.where((s) {
+      final deptMatch =
+          _selectedDept == 'All Departments' ||
+          s['department'] == _selectedDept;
+      final statusMatch =
+          _selectedStatus == 'All Status' || s['status'] == _selectedStatus;
+      return deptMatch && statusMatch;
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -38,8 +125,7 @@ class _DashboardContent extends StatelessWidget {
   }
 
   Widget _buildKpiRow(BuildContext context) {
-    final t = TC.of(context);
-    final kpis = _getKpis(role);
+    final kpis = _getKpis(widget.role);
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -175,7 +261,6 @@ class _DashboardContent extends StatelessWidget {
 
   Widget _buildChartsRow(BuildContext context) {
     final t = TC.of(context);
-
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -297,7 +382,6 @@ class _DashboardContent extends StatelessWidget {
 
   Widget _buildDeptBar(BuildContext context, Map<String, dynamic> dept) {
     final t = TC.of(context);
-
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
@@ -336,41 +420,7 @@ class _DashboardContent extends StatelessWidget {
 
   Widget _buildRecentSubmissions(BuildContext context) {
     final t = TC.of(context);
-
-    final submissions = [
-      {
-        'title': 'AI-Driven Crop Monitoring System',
-        'id': '#INN-2024-001',
-        'applicant': 'Sarah Johnson',
-        'department': 'Engineering',
-        'date': 'Oct 24, 2023',
-        'status': 'Approved',
-      },
-      {
-        'title': 'Sustainable Polymer Research',
-        'id': '#INN-2024-002',
-        'applicant': 'David Chen',
-        'department': 'Science',
-        'date': 'Oct 23, 2023',
-        'status': 'Pending',
-      },
-      {
-        'title': 'Urban Mobility Solutions',
-        'id': '#INN-2024-003',
-        'applicant': 'Marcus Johnson',
-        'department': 'Business',
-        'date': 'Oct 21, 2023',
-        'status': 'Rejected',
-      },
-      {
-        'title': 'Abstract Art Cognition Study',
-        'id': '#INN-2024-004',
-        'applicant': 'Emily Stone',
-        'department': 'Arts',
-        'date': 'Oct 20, 2023',
-        'status': 'Approved',
-      },
-    ];
+    final filtered = _filteredSubmissions;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -399,16 +449,49 @@ class _DashboardContent extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'Manage latest innovation entries',
+                    filtered.isEmpty
+                        ? 'No results match your filters'
+                        : 'Showing ${filtered.length} of ${_allSubmissions.length} entries',
                     style: TextStyle(color: t.muted, fontSize: 12),
                   ),
                 ],
               ),
               Row(
                 children: [
-                  _buildFilterChip(context, 'All Departments'),
+                  _buildDropdown(
+                    context,
+                    value: _selectedDept,
+                    items: [
+                      'All Departments',
+                      'Engineering',
+                      'Science',
+                      'Business',
+                      'Arts',
+                    ],
+                    onChanged: (v) => setState(() => _selectedDept = v!),
+                  ),
                   const SizedBox(width: 8),
-                  _buildFilterChip(context, 'All Status'),
+                  _buildDropdown(
+                    context,
+                    value: _selectedStatus,
+                    items: ['All Status', 'Approved', 'Pending', 'Rejected'],
+                    onChanged: (v) => setState(() => _selectedStatus = v!),
+                  ),
+                  if (_selectedDept != 'All Departments' ||
+                      _selectedStatus != 'All Status') ...[
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      onPressed: () => setState(() {
+                        _selectedDept = 'All Departments';
+                        _selectedStatus = 'All Status';
+                      }),
+                      icon: const Icon(Icons.clear, size: 12),
+                      label: const Text(
+                        'Clear',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ],
@@ -477,34 +560,59 @@ class _DashboardContent extends StatelessWidget {
             ),
           ),
           Divider(color: t.div),
-          ...submissions.map((s) => _buildSubmissionRow(context, s)),
+          if (filtered.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Center(
+                child: Text(
+                  'No submissions match your filters',
+                  style: TextStyle(color: t.muted, fontSize: 13),
+                ),
+              ),
+            )
+          else
+            ...filtered.map((s) => _buildSubmissionRow(context, s)),
         ],
       ),
     );
   }
 
-  Widget _buildFilterChip(BuildContext context, String label) {
+  Widget _buildDropdown(
+    BuildContext context, {
+    required String value,
+    required List<String> items,
+    required void Function(String?) onChanged,
+  }) {
     final t = TC.of(context);
-
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         border: Border.all(color: t.div),
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(8),
+        color: t.bg,
       ),
-      child: Row(
-        children: [
-          Text(label, style: TextStyle(fontSize: 12, color: t.muted)),
-          const SizedBox(width: 4),
-          Icon(Icons.keyboard_arrow_down, size: 14, color: t.muted),
-        ],
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          value: value,
+          dropdownColor: t.card,
+          style: TextStyle(fontSize: 13, color: t.text),
+          icon: Icon(Icons.keyboard_arrow_down, size: 16, color: t.muted),
+          items: items
+              .map(
+                (i) => DropdownMenuItem(
+                  value: i,
+                  child: Text(i, style: TextStyle(fontSize: 13, color: t.text)),
+                ),
+              )
+              .toList(),
+          onChanged: onChanged,
+        ),
       ),
     );
   }
 
   Widget _buildSubmissionRow(BuildContext context, Map<String, String> s) {
     final t = TC.of(context);
-
     final status = s['status']!;
     final statusColor = status == 'Approved'
         ? AppTheme.accent
