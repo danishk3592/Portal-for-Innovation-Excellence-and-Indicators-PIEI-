@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import '../../app.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/innovation_service.dart';
 import '../../widgets/common/app_layout.dart';
 import '../../widgets/common/kpi_card.dart';
 
@@ -26,85 +29,78 @@ class _DashboardContent extends StatefulWidget {
 }
 
 class _DashboardContentState extends State<_DashboardContent> {
+  // Filter state
   String _selectedDept = 'All Departments';
   String _selectedStatus = 'All Status';
 
-  // Full dummy submissions list
-  final List<Map<String, String>> _allSubmissions = [
-    {
-      'title': 'AI-Driven Crop Monitoring System',
-      'id': '#INN-2024-001',
-      'applicant': 'Sarah Johnson',
-      'department': 'Engineering',
-      'date': 'Oct 24, 2023',
-      'status': 'Approved',
-    },
-    {
-      'title': 'Sustainable Polymer Research',
-      'id': '#INN-2024-002',
-      'applicant': 'David Chen',
-      'department': 'Science',
-      'date': 'Oct 23, 2023',
-      'status': 'Pending',
-    },
-    {
-      'title': 'Urban Mobility Solutions',
-      'id': '#INN-2024-003',
-      'applicant': 'Marcus Johnson',
-      'department': 'Business',
-      'date': 'Oct 21, 2023',
-      'status': 'Rejected',
-    },
-    {
-      'title': 'Abstract Art Cognition Study',
-      'id': '#INN-2024-004',
-      'applicant': 'Emily Stone',
-      'department': 'Arts',
-      'date': 'Oct 20, 2023',
-      'status': 'Approved',
-    },
-    {
-      'title': 'Neural Network Optimization',
-      'id': '#INN-2024-005',
-      'applicant': 'Alex Kim',
-      'department': 'Engineering',
-      'date': 'Oct 18, 2023',
-      'status': 'Pending',
-    },
-    {
-      'title': 'Quantum Computing Research',
-      'id': '#INN-2024-006',
-      'applicant': 'Dr. Priya Sharma',
-      'department': 'Science',
-      'date': 'Oct 16, 2023',
-      'status': 'Approved',
-    },
-    {
-      'title': 'Smart Supply Chain App',
-      'id': '#INN-2024-007',
-      'applicant': 'James Park',
-      'department': 'Business',
-      'date': 'Oct 14, 2023',
-      'status': 'Rejected',
-    },
-    {
-      'title': 'Digital Art Exhibition Platform',
-      'id': '#INN-2024-008',
-      'applicant': 'Zara Ahmed',
-      'department': 'Arts',
-      'date': 'Oct 12, 2023',
-      'status': 'Pending',
-    },
-  ];
+  // Real data from Supabase
+  bool _isLoading = true;
+  Map<String, int> _counts = {};
+  List<Map<String, dynamic>> _recentSubmissions = [];
 
-  // Filtered list based on selected dept and status
-  List<Map<String, String>> get _filteredSubmissions {
-    return _allSubmissions.where((s) {
+  @override
+  void initState() {
+    super.initState();
+    _fetchData();
+  }
+
+  Future<void> _fetchData() async {
+    setState(() => _isLoading = true);
+    try {
+      // Fetch status counts based on role
+      String? dept;
+      if (widget.role == 'faculty') {
+        final profile = await AuthService.getMyProfile();
+        dept = profile?.department;
+      }
+
+      final counts = await InnovationService.fetchStatusCounts(
+        department: widget.role == 'faculty' ? dept : null,
+      );
+
+      // Fetch recent submissions
+      final innovations = widget.role == 'admin'
+          ? await InnovationService.fetchAll()
+          : widget.role == 'faculty'
+          ? await InnovationService.fetchByDept(dept ?? '')
+          : await InnovationService.fetchMine(AuthService.currentUserId ?? '');
+
+      // Take only last 4 for dashboard
+      final recent = innovations
+          .take(4)
+          .map(
+            (i) => {
+              'title': i.title,
+              'id': '#INN-${i.innovationId}',
+              'applicant': i.submittedBy ?? 'Unknown',
+              'department': i.department ?? '-',
+              'date': i.createdAt?.toString().substring(0, 10) ?? '-',
+              'status': i.status[0].toUpperCase() + i.status.substring(1),
+            },
+          )
+          .toList();
+
+      if (mounted) {
+        setState(() {
+          _counts = counts;
+          _recentSubmissions = recent;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  // Filtered submissions based on dropdowns
+  List<Map<String, dynamic>> get _filteredSubmissions {
+    return _recentSubmissions.where((s) {
       final deptMatch =
           _selectedDept == 'All Departments' ||
           s['department'] == _selectedDept;
       final statusMatch =
-          _selectedStatus == 'All Status' || s['status'] == _selectedStatus;
+          _selectedStatus == 'All Status' ||
+          s['status'].toLowerCase() == _selectedStatus.toLowerCase();
       return deptMatch && statusMatch;
     }).toList();
   }
@@ -124,7 +120,136 @@ class _DashboardContentState extends State<_DashboardContent> {
   }
 
   Widget _buildKpiRow(BuildContext context) {
-    final kpis = _getKpis(widget.role);
+    final total =
+        (_counts['approved'] ?? 0) +
+        (_counts['pending'] ?? 0) +
+        (_counts['rejected'] ?? 0) +
+        (_counts['draft'] ?? 0);
+
+    final List<Map<String, dynamic>> kpis;
+
+    if (widget.role == 'admin') {
+      kpis = [
+        {
+          'title': 'Total Innovations',
+          'value': '$total',
+          'trend': '+12%',
+          'isPositive': true,
+          'icon': Icons.article_outlined,
+          'color': AppTheme.primary,
+        },
+        {
+          'title': 'Approved',
+          'value': '${_counts['approved'] ?? 0}',
+          'trend': '+5%',
+          'isPositive': true,
+          'icon': Icons.check_circle_outline,
+          'color': AppTheme.accent,
+        },
+        {
+          'title': 'Pending Review',
+          'value': '${_counts['pending'] ?? 0}',
+          'trend': '',
+          'isPositive': true,
+          'icon': Icons.hourglass_empty_outlined,
+          'color': AppTheme.warning,
+        },
+        {
+          'title': 'Rejected',
+          'value': '${_counts['rejected'] ?? 0}',
+          'trend': '',
+          'isPositive': false,
+          'icon': Icons.cancel_outlined,
+          'color': AppTheme.danger,
+        },
+      ];
+    } else if (widget.role == 'faculty') {
+      kpis = [
+        {
+          'title': 'Dept Innovations',
+          'value': '$total',
+          'trend': '+8%',
+          'isPositive': true,
+          'icon': Icons.people_outline,
+          'color': AppTheme.primary,
+        },
+        {
+          'title': 'Approved',
+          'value': '${_counts['approved'] ?? 0}',
+          'trend': '+5%',
+          'isPositive': true,
+          'icon': Icons.check_circle_outline,
+          'color': AppTheme.accent,
+        },
+        {
+          'title': 'Pending Review',
+          'value': '${_counts['pending'] ?? 0}',
+          'trend': '',
+          'isPositive': true,
+          'icon': Icons.hourglass_empty_outlined,
+          'color': AppTheme.warning,
+        },
+        {
+          'title': 'My Innovation Score',
+          'value': '850',
+          'trend': '+5%',
+          'isPositive': true,
+          'icon': Icons.star_outline,
+          'color': AppTheme.secondary,
+        },
+      ];
+    } else {
+      kpis = [
+        {
+          'title': 'My Submissions',
+          'value': '$total',
+          'trend': '+10%',
+          'isPositive': true,
+          'icon': Icons.upload_file_outlined,
+          'color': AppTheme.primary,
+        },
+        {
+          'title': 'Approved',
+          'value': '${_counts['approved'] ?? 0}',
+          'trend': '+5%',
+          'isPositive': true,
+          'icon': Icons.check_circle_outline,
+          'color': AppTheme.accent,
+        },
+        {
+          'title': 'Pending Review',
+          'value': '${_counts['pending'] ?? 0}',
+          'trend': '0%',
+          'isPositive': true,
+          'icon': Icons.hourglass_empty_outlined,
+          'color': AppTheme.warning,
+        },
+        {
+          'title': 'My Innovation Score',
+          'value': '850',
+          'trend': '+15%',
+          'isPositive': true,
+          'icon': Icons.star_outline,
+          'color': AppTheme.secondary,
+        },
+      ];
+    }
+
+    if (_isLoading) {
+      return GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 4,
+          crossAxisSpacing: 16,
+          mainAxisSpacing: 16,
+          childAspectRatio: 1.4,
+        ),
+        itemCount: 4,
+        itemBuilder: (_, __) => _loadingCard(context),
+      );
+    }
+
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -149,113 +274,23 @@ class _DashboardContentState extends State<_DashboardContent> {
     );
   }
 
-  List<Map<String, dynamic>> _getKpis(String role) {
-    if (role == 'admin') {
-      return [
-        {
-          'title': 'Total Research Papers',
-          'value': '1,245',
-          'trend': '+12%',
-          'isPositive': true,
-          'icon': Icons.article_outlined,
-          'color': AppTheme.primary,
-        },
-        {
-          'title': 'Total Patents Filed',
-          'value': '89',
-          'trend': '+5%',
-          'isPositive': true,
-          'icon': Icons.military_tech_outlined,
-          'color': AppTheme.secondary,
-        },
-        {
-          'title': 'Total Grants Received',
-          'value': '\$12.5M',
-          'trend': '+8%',
-          'isPositive': true,
-          'icon': Icons.attach_money,
-          'color': AppTheme.warning,
-        },
-        {
-          'title': 'Innovation Score',
-          'value': '850',
-          'trend': '+15%',
-          'isPositive': true,
-          'icon': Icons.star_outline,
-          'color': AppTheme.accent,
-        },
-      ];
-    } else if (role == 'faculty') {
-      return [
-        {
-          'title': 'My Published Papers',
-          'value': '12',
-          'trend': '+20%',
-          'isPositive': true,
-          'icon': Icons.article_outlined,
-          'color': AppTheme.primary,
-        },
-        {
-          'title': 'My Patents Filed',
-          'value': '3',
-          'trend': '+100%',
-          'isPositive': true,
-          'icon': Icons.military_tech_outlined,
-          'color': AppTheme.secondary,
-        },
-        {
-          'title': 'My Grants Received',
-          'value': '\$150K',
-          'trend': '+15%',
-          'isPositive': true,
-          'icon': Icons.attach_money,
-          'color': AppTheme.warning,
-        },
-        {
-          'title': 'My Innovation Score',
-          'value': '850',
-          'trend': '+5%',
-          'isPositive': true,
-          'icon': Icons.star_outline,
-          'color': AppTheme.accent,
-        },
-      ];
-    } else {
-      return [
-        {
-          'title': 'My Submissions',
-          'value': '12',
-          'trend': '+10%',
-          'isPositive': true,
-          'icon': Icons.upload_file_outlined,
-          'color': AppTheme.primary,
-        },
-        {
-          'title': 'Approved Submissions',
-          'value': '8',
-          'trend': '+5%',
-          'isPositive': true,
-          'icon': Icons.check_circle_outline,
-          'color': AppTheme.accent,
-        },
-        {
-          'title': 'Pending Review',
-          'value': '2',
-          'trend': '0%',
-          'isPositive': true,
-          'icon': Icons.hourglass_empty_outlined,
-          'color': AppTheme.warning,
-        },
-        {
-          'title': 'My Innovation Score',
-          'value': '850',
-          'trend': '+15%',
-          'isPositive': true,
-          'icon': Icons.star_outline,
-          'color': AppTheme.secondary,
-        },
-      ];
-    }
+  Widget _loadingCard(BuildContext context) {
+    final t = TC.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: t.card,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8),
+        ],
+      ),
+      child: Center(
+        child: CircularProgressIndicator(
+          color: AppTheme.primary,
+          strokeWidth: 2,
+        ),
+      ),
+    );
   }
 
   Widget _buildChartsRow(BuildContext context) {
@@ -323,7 +358,7 @@ class _DashboardContentState extends State<_DashboardContent> {
                     ),
                     child: Center(
                       child: Text(
-                        'Chart coming soon\n(fl_chart integration)',
+                        'fl_chart integration coming soon',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: t.muted),
                       ),
@@ -448,9 +483,7 @@ class _DashboardContentState extends State<_DashboardContent> {
                     ),
                   ),
                   Text(
-                    filtered.isEmpty
-                        ? 'No results match your filters'
-                        : 'Showing ${filtered.length} of ${_allSubmissions.length} entries',
+                    'Latest innovation entries',
                     style: TextStyle(color: t.muted, fontSize: 12),
                   ),
                 ],
@@ -459,22 +492,22 @@ class _DashboardContentState extends State<_DashboardContent> {
                 children: [
                   _buildDropdown(
                     context,
-                    value: _selectedDept,
-                    items: [
+                    [
                       'All Departments',
                       'Engineering',
-                      'Science',
-                      'Business',
+                      'Computer Science',
+                      'Management',
                       'Arts',
                     ],
-                    onChanged: (v) => setState(() => _selectedDept = v!),
+                    _selectedDept,
+                    (v) => setState(() => _selectedDept = v!),
                   ),
                   const SizedBox(width: 8),
                   _buildDropdown(
                     context,
-                    value: _selectedStatus,
-                    items: ['All Status', 'Approved', 'Pending', 'Rejected'],
-                    onChanged: (v) => setState(() => _selectedStatus = v!),
+                    ['All Status', 'Approved', 'Pending', 'Rejected'],
+                    _selectedStatus,
+                    (v) => setState(() => _selectedStatus = v!),
                   ),
                   if (_selectedDept != 'All Departments' ||
                       _selectedStatus != 'All Status') ...[
@@ -503,7 +536,7 @@ class _DashboardContentState extends State<_DashboardContent> {
                 Expanded(
                   flex: 3,
                   child: Text(
-                    'SUBMISSION TITLE',
+                    'TITLE',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -523,7 +556,7 @@ class _DashboardContentState extends State<_DashboardContent> {
                   ),
                 ),
                 Expanded(
-                  flex: 1,
+                  flex: 2,
                   child: Text(
                     'DEPARTMENT',
                     style: TextStyle(
@@ -559,13 +592,18 @@ class _DashboardContentState extends State<_DashboardContent> {
             ),
           ),
           Divider(color: t.div),
-          if (filtered.isEmpty)
+          if (_isLoading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (filtered.isEmpty)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 24),
               child: Center(
                 child: Text(
-                  'No submissions match your filters',
-                  style: TextStyle(color: t.muted, fontSize: 13),
+                  'No submissions found',
+                  style: TextStyle(color: t.muted),
                 ),
               ),
             )
@@ -577,45 +615,45 @@ class _DashboardContentState extends State<_DashboardContent> {
   }
 
   Widget _buildDropdown(
-    BuildContext context, {
-    required String value,
-    required List<String> items,
-    required void Function(String?) onChanged,
-  }) {
+    BuildContext context,
+    List<String> items,
+    String value,
+    void Function(String?) onChanged,
+  ) {
     final t = TC.of(context);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         border: Border.all(color: t.div),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(6),
         color: t.bg,
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: value,
           dropdownColor: t.card,
-          style: TextStyle(fontSize: 13, color: t.text),
-          icon: Icon(Icons.keyboard_arrow_down, size: 16, color: t.muted),
+          style: TextStyle(fontSize: 12, color: t.text),
           items: items
               .map(
                 (i) => DropdownMenuItem(
                   value: i,
-                  child: Text(i, style: TextStyle(fontSize: 13, color: t.text)),
+                  child: Text(i, style: TextStyle(fontSize: 12, color: t.text)),
                 ),
               )
               .toList(),
           onChanged: onChanged,
+          icon: Icon(Icons.keyboard_arrow_down, size: 14, color: t.muted),
         ),
       ),
     );
   }
 
-  Widget _buildSubmissionRow(BuildContext context, Map<String, String> s) {
+  Widget _buildSubmissionRow(BuildContext context, Map<String, dynamic> s) {
     final t = TC.of(context);
-    final status = s['status']!;
-    final statusColor = status == 'Approved'
+    final status = s['status'] as String;
+    final statusColor = status.toLowerCase() == 'approved'
         ? AppTheme.accent
-        : status == 'Pending'
+        : status.toLowerCase() == 'pending'
         ? AppTheme.warning
         : AppTheme.danger;
 
@@ -629,7 +667,7 @@ class _DashboardContentState extends State<_DashboardContent> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  s['title']!,
+                  s['title'] as String,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
@@ -646,24 +684,27 @@ class _DashboardContentState extends State<_DashboardContent> {
           Expanded(
             flex: 2,
             child: Text(
-              s['applicant']!,
+              s['applicant'] as String,
               style: TextStyle(fontSize: 13, color: t.text),
             ),
           ),
           Expanded(
-            flex: 1,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: t.primary.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                s['department']!,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: t.primary,
-                  fontWeight: FontWeight.w500,
+            flex: 2,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: t.primary.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  s['department'] as String,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: t.primary,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
             ),
@@ -671,39 +712,42 @@ class _DashboardContentState extends State<_DashboardContent> {
           Expanded(
             flex: 1,
             child: Text(
-              s['date']!,
+              s['date'] as String,
               style: TextStyle(fontSize: 12, color: t.muted),
             ),
           ),
           Expanded(
             flex: 1,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: statusColor.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: statusColor,
-                      shape: BoxShape.circle,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: statusColor.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: statusColor,
+                        shape: BoxShape.circle,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 4),
-                  Text(
-                    status,
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: statusColor,
-                      fontWeight: FontWeight.w500,
+                    const SizedBox(width: 4),
+                    Text(
+                      status,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: statusColor,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

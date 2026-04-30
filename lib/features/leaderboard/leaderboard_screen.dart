@@ -1,5 +1,9 @@
 import 'package:flutter/material.dart';
+import '../../app.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/models/models.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/leaderboard_service.dart';
 import '../../widgets/common/app_layout.dart';
 
 class LeaderboardScreen extends StatefulWidget {
@@ -14,72 +18,16 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
 
-  String get currentUserName {
-    if (widget.role == 'faculty') return 'John Doe';
-    if (widget.role == 'student') return 'Michael Roberts';
-    return '';
-  }
+  List<LeaderboardEntry> _allEntries = [];
+  List<Map<String, dynamic>> _deptSummary = [];
+  LeaderboardEntry? _myEntry;
+  bool _loading = true;
+  String? _error;
 
-  final List<Map<String, dynamic>> _leaders = const [
-    {
-      'name': 'Dr. Alice Smith',
-      'dept': 'R&D',
-      'role': 'Scientist',
-      'score': 985,
-      'papers': 12,
-      'patents': 4,
-      'grants': 2,
-      'badge': 'Top Innovator',
-    },
-    {
-      'name': 'John Doe',
-      'dept': 'Engineering',
-      'role': 'Architect',
-      'score': 942,
-      'papers': 8,
-      'patents': 6,
-      'grants': 1,
-      'badge': 'Patent Expert',
-    },
-    {
-      'name': 'Sarah Chen',
-      'dept': 'Product',
-      'role': 'Designer',
-      'score': 910,
-      'papers': 5,
-      'patents': 2,
-      'grants': 4,
-      'badge': 'Grant Master',
-    },
-    {
-      'name': 'Michael Roberts',
-      'dept': 'CS',
-      'role': 'Researcher',
-      'score': 875,
-      'papers': 10,
-      'patents': 1,
-      'grants': 3,
-      'badge': '',
-    },
-    {
-      'name': 'Elena Kostic',
-      'dept': 'Medicine',
-      'role': 'Scientist',
-      'score': 860,
-      'papers': 7,
-      'patents': 3,
-      'grants': 2,
-      'badge': '',
-    },
-  ];
-
-  List<Map<String, dynamic>> get _filteredLeaders {
-    if (_searchQuery.isEmpty) return _leaders;
-    final q = _searchQuery.toLowerCase();
-    return _leaders.where((l) {
-      return (l['name'] as String).toLowerCase().contains(q) ||
-          (l['dept'] as String).toLowerCase().contains(q);
-    }).toList();
+  @override
+  void initState() {
+    super.initState();
+    _load();
   }
 
   @override
@@ -88,9 +36,56 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     super.dispose();
   }
 
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final uid = AuthService.currentUserId;
+      _allEntries = await LeaderboardService.fetchAll();
+      _deptSummary = await LeaderboardService.fetchDeptSummary();
+      if (uid != null && widget.role != 'admin') {
+        _myEntry = await LeaderboardService.fetchForUser(uid);
+      }
+    } catch (e) {
+      _error = e.toString();
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  List<LeaderboardEntry> get _filtered {
+    if (_searchQuery.isEmpty) return _allEntries;
+    final q = _searchQuery.toLowerCase();
+    return _allEntries
+        .where(
+          (e) =>
+              (e.fullName ?? '').toLowerCase().contains(q) ||
+              (e.department ?? '').toLowerCase().contains(q),
+        )
+        .toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = TC.of(context);
+
+    if (_loading) {
+      return AppLayout(
+        title: 'Leaderboard',
+        role: widget.role,
+        child: Center(child: CircularProgressIndicator(color: t.primary)),
+      );
+    }
+    if (_error != null) {
+      return AppLayout(
+        title: 'Leaderboard',
+        role: widget.role,
+        child: _buildError(context),
+      );
+    }
+
     return AppLayout(
       title: 'Leaderboard',
       role: widget.role,
@@ -101,8 +96,8 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             flex: 2,
             child: Column(
               children: [
-                _buildPodium(context),
-                const SizedBox(height: 24),
+                if (_allEntries.length >= 3) _buildPodium(context),
+                if (_allEntries.length >= 3) const SizedBox(height: 24),
                 _buildFullRanking(context),
               ],
             ),
@@ -112,8 +107,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             width: 260,
             child: Column(
               children: [
-                if (widget.role != 'admin') _buildMyPosition(context),
-                if (widget.role != 'admin') const SizedBox(height: 16),
+                if (widget.role != 'admin' && _myEntry != null) ...[
+                  _buildMyPosition(context),
+                  const SizedBox(height: 16),
+                ],
                 _buildDeptPerformance(context),
                 const SizedBox(height: 16),
                 _buildAnnualExcellence(context),
@@ -127,9 +124,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
 
   Widget _buildMyPosition(BuildContext context) {
     final t = TC.of(context);
-    final myIndex = _leaders.indexWhere((l) => l['name'] == currentUserName);
-    if (myIndex == -1) return const SizedBox();
-    final me = _leaders[myIndex];
+    final me = _myEntry!;
+    final rank =
+        me.rank ??
+        (_allEntries.indexWhere((e) => e.userUuid == me.userUuid) + 1);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -154,7 +152,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
           Row(
             children: [
               Text(
-                '#${myIndex + 1}',
+                '#$rank',
                 style: const TextStyle(
                   color: Colors.white,
                   fontSize: 32,
@@ -166,7 +164,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    me['name'] as String,
+                    me.fullName ?? 'You',
                     style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.bold,
@@ -174,14 +172,14 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                     ),
                   ),
                   Text(
-                    me['dept'] as String,
+                    me.department ?? '',
                     style: const TextStyle(color: Colors.white70, fontSize: 12),
                   ),
                 ],
               ),
               const Spacer(),
               Text(
-                '${me['score']} pts',
+                '${me.totalPoints.toInt()} pts',
                 style: const TextStyle(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,
@@ -197,6 +195,9 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
 
   Widget _buildPodium(BuildContext context) {
     final t = TC.of(context);
+    final top = _allEntries.take(3).toList();
+    final myUuid = AuthService.currentUserId;
+
     return Container(
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
@@ -211,24 +212,24 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           _PodiumCard(
-            person: _leaders[1],
+            entry: top[1],
             rank: 2,
             color: const Color(0xFFC0C0C0),
-            isCurrentUser: _leaders[1]['name'] == currentUserName,
+            isCurrentUser: top[1].userUuid == myUuid,
           ),
           const SizedBox(width: 16),
           _PodiumCard(
-            person: _leaders[0],
+            entry: top[0],
             rank: 1,
             color: const Color(0xFFFFD700),
-            isCurrentUser: _leaders[0]['name'] == currentUserName,
+            isCurrentUser: top[0].userUuid == myUuid,
           ),
           const SizedBox(width: 16),
           _PodiumCard(
-            person: _leaders[2],
+            entry: top[2],
             rank: 3,
             color: const Color(0xFFCD7F32),
-            isCurrentUser: _leaders[2]['name'] == currentUserName,
+            isCurrentUser: top[2].userUuid == myUuid,
           ),
         ],
       ),
@@ -237,7 +238,8 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
 
   Widget _buildFullRanking(BuildContext context) {
     final t = TC.of(context);
-    final filtered = _filteredLeaders;
+    final filtered = _filtered;
+    final myUuid = AuthService.currentUserId;
 
     return Container(
       decoration: BoxDecoration(
@@ -266,9 +268,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                   child: TextField(
                     controller: _searchController,
                     style: TextStyle(fontSize: 13, color: t.text),
-                    onChanged: (value) {
-                      setState(() => _searchQuery = value);
-                    },
+                    onChanged: (v) => setState(() => _searchQuery = v),
                     decoration: InputDecoration(
                       hintText: 'Search innovators...',
                       hintStyle: TextStyle(fontSize: 12, color: t.muted),
@@ -294,6 +294,12 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                     ),
                   ),
                 ),
+                const SizedBox(width: 8),
+                IconButton(
+                  icon: Icon(Icons.refresh, size: 18, color: t.muted),
+                  onPressed: _load,
+                  tooltip: 'Refresh',
+                ),
               ],
             ),
           ),
@@ -303,70 +309,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             child: Row(
               children: [
-                SizedBox(
-                  width: 40,
-                  child: Text(
-                    'RANK',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  flex: 2,
-                  child: Text(
-                    'INNOVATOR',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    'ROLE',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    'METRICS',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 60,
-                  child: Text(
-                    'SCORE',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 80,
-                  child: Text(
-                    'BADGE',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
+                SizedBox(width: 40, child: _hdr('RANK', t)),
+                Expanded(flex: 2, child: _hdr('INNOVATOR', t)),
+                Expanded(child: _hdr('DEPT', t)),
+                SizedBox(width: 90, child: _hdr('SCORE', t)),
               ],
             ),
           ),
@@ -379,27 +325,29 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
                   Icon(Icons.search_off, size: 32, color: t.muted),
                   const SizedBox(height: 8),
                   Text(
-                    'No results for "$_searchQuery"',
+                    _searchQuery.isEmpty
+                        ? 'No leaderboard data yet.\nAdd innovations to see rankings.'
+                        : 'No results for "$_searchQuery"',
+                    textAlign: TextAlign.center,
                     style: TextStyle(color: t.muted, fontSize: 13),
                   ),
                 ],
               ),
             )
           else
-            ...filtered.map((person) {
-              final originalRank =
-                  _leaders.indexWhere((l) => l['name'] == person['name']) + 1;
+            ...filtered.asMap().entries.map((e) {
+              final rank = e.value.rank ?? (e.key + 1);
               return _RankRow(
-                rank: originalRank,
-                person: person,
-                isCurrentUser: person['name'] == currentUserName,
+                rank: rank,
+                entry: e.value,
+                isCurrentUser: e.value.userUuid == myUuid,
               );
             }),
           Padding(
             padding: const EdgeInsets.all(16),
-            child: TextButton(
-              onPressed: () {},
-              child: const Text('View All 124 Innovators'),
+            child: Text(
+              '${_allEntries.length} innovators total',
+              style: TextStyle(fontSize: 12, color: t.muted),
             ),
           ),
         ],
@@ -409,12 +357,16 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
 
   Widget _buildDeptPerformance(BuildContext context) {
     final t = TC.of(context);
-    final depts = [
-      {'name': 'Research & Dev.', 'pts': 4820, 'color': t.primary},
-      {'name': 'Engineering', 'pts': 4150, 'color': AppTheme.secondary},
-      {'name': 'Product Design', 'pts': 3200, 'color': AppTheme.accent},
-      {'name': 'Marketing Ops', 'pts': 1100, 'color': AppTheme.warning},
+    final colors = [
+      t.primary,
+      AppTheme.secondary,
+      AppTheme.accent,
+      AppTheme.warning,
+      AppTheme.danger,
     ];
+    final maxPts = _deptSummary.isEmpty
+        ? 1
+        : (_deptSummary.first['pts'] as int).clamp(1, 999999);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -443,41 +395,45 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             ],
           ),
           const SizedBox(height: 16),
-          ...depts.map(
-            (d) => Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        d['name'] as String,
-                        style: TextStyle(fontSize: 12, color: t.text),
-                      ),
-                      Text(
-                        '${d['pts']} pts',
-                        style: TextStyle(fontSize: 11, color: t.muted),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: (d['pts'] as int) / 5000,
-                      backgroundColor: t.div,
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        d['color'] as Color,
-                      ),
-                      minHeight: 6,
+          if (_deptSummary.isEmpty)
+            Text('No data yet', style: TextStyle(color: t.muted, fontSize: 12))
+          else
+            ..._deptSummary.take(5).toList().asMap().entries.map((e) {
+              final pts = e.value['pts'] as int;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          e.value['name'] as String,
+                          style: TextStyle(fontSize: 12, color: t.text),
+                        ),
+                        Text(
+                          '$pts pts',
+                          style: TextStyle(fontSize: 11, color: t.muted),
+                        ),
+                      ],
                     ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+                    const SizedBox(height: 4),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: pts / maxPts,
+                        backgroundColor: t.div,
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          colors[e.key % colors.length],
+                        ),
+                        minHeight: 6,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
         ],
       ),
     );
@@ -485,11 +441,8 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
 
   Widget _buildAnnualExcellence(BuildContext context) {
     final t = TC.of(context);
-    final awards = [
-      {'label': 'Top Researcher', 'name': 'Michael Roberts'},
-      {'label': 'Best Innovation', 'name': 'Elena Kostic'},
-      {'label': 'Highest Grant', 'name': 'Dr. Alice Smith'},
-    ];
+    final top3 = _allEntries.take(3).toList();
+    final labels = ['Top Researcher', 'Best Innovation', 'Highest Grant'];
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -512,69 +465,113 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
             ),
           ),
           const SizedBox(height: 12),
-          ...awards.map(
-            (a) => Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: t.primary.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    a['label']!.toUpperCase(),
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: t.muted,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    a['name']!,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                      color: t.text,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () {},
-                      icon: const Icon(Icons.download, size: 12),
-                      label: const Text(
-                        'Download PDF Certificate',
-                        style: TextStyle(fontSize: 11),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
+          if (top3.isEmpty)
+            Text('No data yet', style: TextStyle(color: t.muted, fontSize: 12))
+          else
+            ...top3.asMap().entries.map(
+              (e) => Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: t.primary.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      labels[e.key].toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: t.muted,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 4),
+                    Text(
+                      e.value.fullName ?? 'Unknown',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                        color: t.text,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: () =>
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Certificate download requires storage setup',
+                                ),
+                              ),
+                            ),
+                        icon: const Icon(Icons.download, size: 12),
+                        label: const Text(
+                          'Download PDF Certificate',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildError(BuildContext context) {
+    final t = TC.of(context);
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.error_outline, size: 40, color: AppTheme.danger),
+          const SizedBox(height: 12),
+          Text(
+            'Failed to load leaderboard',
+            style: TextStyle(fontWeight: FontWeight.bold, color: t.text),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _error!,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppTheme.danger, fontSize: 12),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: _load,
+            icon: const Icon(Icons.refresh, size: 16),
+            label: const Text('Try Again'),
           ),
         ],
       ),
     );
   }
+
+  Widget _hdr(String label, TC t) => Text(
+    label,
+    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: t.muted),
+  );
 }
 
 // ── _PodiumCard ───────────────────────────────────────────────────────────────
 
 class _PodiumCard extends StatelessWidget {
-  final Map<String, dynamic> person;
+  final LeaderboardEntry entry;
   final int rank;
   final Color color;
   final bool isCurrentUser;
 
   const _PodiumCard({
-    required this.person,
+    required this.entry,
     required this.rank,
     required this.color,
     this.isCurrentUser = false,
@@ -583,6 +580,7 @@ class _PodiumCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = TC.of(context);
+    final name = entry.fullName ?? '?';
     return Column(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
@@ -611,7 +609,7 @@ class _PodiumCard extends StatelessWidget {
               ? AppTheme.accent.withOpacity(0.2)
               : t.primary.withOpacity(0.15),
           child: Text(
-            person['name'].toString()[0],
+            name[0].toUpperCase(),
             style: TextStyle(
               fontSize: rank == 1 ? 24 : 18,
               color: isCurrentUser ? AppTheme.accent : t.primary,
@@ -620,7 +618,7 @@ class _PodiumCard extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          person['name'] as String,
+          name,
           style: TextStyle(
             fontWeight: FontWeight.bold,
             fontSize: rank == 1 ? 14 : 12,
@@ -628,12 +626,12 @@ class _PodiumCard extends StatelessWidget {
           ),
         ),
         Text(
-          person['dept'] as String,
+          entry.department ?? '',
           style: TextStyle(fontSize: 11, color: t.muted),
         ),
         const SizedBox(height: 4),
         Text(
-          '${person['score']}',
+          '${entry.totalPoints.toInt()}',
           style: TextStyle(
             fontSize: rank == 1 ? 22 : 18,
             fontWeight: FontWeight.bold,
@@ -649,18 +647,20 @@ class _PodiumCard extends StatelessWidget {
 
 class _RankRow extends StatelessWidget {
   final int rank;
-  final Map<String, dynamic> person;
+  final LeaderboardEntry entry;
   final bool isCurrentUser;
 
   const _RankRow({
     required this.rank,
-    required this.person,
+    required this.entry,
     this.isCurrentUser = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final t = TC.of(context);
+    final name = entry.fullName ?? 'Unknown';
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
@@ -690,7 +690,7 @@ class _RankRow extends StatelessWidget {
                       ? AppTheme.accent.withOpacity(0.2)
                       : t.primary.withOpacity(0.15),
                   child: Text(
-                    person['name'].toString()[0],
+                    name[0].toUpperCase(),
                     style: TextStyle(
                       color: isCurrentUser ? AppTheme.accent : t.primary,
                       fontSize: 12,
@@ -698,138 +698,73 @@ class _RankRow extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Text(
-                          person['name'] as String,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: t.text,
-                          ),
-                        ),
-                        if (isCurrentUser) ...[
-                          const SizedBox(width: 6),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 1,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppTheme.accent,
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: const Text(
-                              'YOU',
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              name,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 9,
-                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: t.text,
                               ),
                             ),
                           ),
+                          if (isCurrentUser) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppTheme.accent,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              child: const Text(
+                                'YOU',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
-                    ),
-                    Text(
-                      person['dept'] as String,
-                      style: TextStyle(fontSize: 11, color: t.muted),
-                    ),
-                  ],
+                      ),
+                      Text(
+                        entry.department ?? '',
+                        style: TextStyle(fontSize: 11, color: t.muted),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
           Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: AppTheme.secondary.withOpacity(0.1),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(
-                person['role'] as String,
-                style: const TextStyle(fontSize: 11, color: AppTheme.secondary),
-              ),
-            ),
-          ),
-          Expanded(
-            child: Row(
-              children: [
-                _MetricIcon(
-                  icon: Icons.article_outlined,
-                  value: '${person['papers']}',
-                ),
-                _MetricIcon(
-                  icon: Icons.military_tech_outlined,
-                  value: '${person['patents']}',
-                ),
-                _MetricIcon(
-                  icon: Icons.attach_money,
-                  value: '${person['grants']}',
-                ),
-              ],
+            child: Text(
+              entry.department ?? '',
+              style: TextStyle(fontSize: 12, color: t.muted),
             ),
           ),
           SizedBox(
-            width: 60,
+            width: 90,
             child: Text(
-              '${person['score']}',
+              '${entry.totalPoints.toInt()} pts',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
-                fontSize: 14,
+                fontSize: 13,
                 color: t.text,
               ),
             ),
           ),
-          SizedBox(
-            width: 80,
-            child: (person['badge'] as String).isNotEmpty
-                ? Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppTheme.warning.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                    child: Text(
-                      person['badge'] as String,
-                      style: const TextStyle(
-                        fontSize: 9,
-                        color: AppTheme.warning,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  )
-                : const SizedBox(),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── _MetricIcon ───────────────────────────────────────────────────────────────
-
-class _MetricIcon extends StatelessWidget {
-  final IconData icon;
-  final String value;
-  const _MetricIcon({required this.icon, required this.value});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = TC.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(right: 6),
-      child: Row(
-        children: [
-          Icon(icon, size: 12, color: t.muted),
-          Text(value, style: TextStyle(fontSize: 11, color: t.text)),
         ],
       ),
     );

@@ -57,8 +57,16 @@ class _MyAppState extends State<MyApp> {
       ),
       GoRoute(
         path: '/innovations/add',
-        builder: (context, state) =>
-            AddInnovationScreen(role: state.extra as String? ?? 'student'),
+        builder: (context, state) => () {
+          final extra = state.extra;
+          if (extra is Map) {
+            return AddInnovationScreen(
+              role: extra['role'] as String? ?? 'student',
+              innovation: extra['innovation'],
+            );
+          }
+          return AddInnovationScreen(role: extra as String? ?? 'student');
+        }(),
       ),
       GoRoute(
         path: '/innovations/detail',

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/innovation_service.dart';
+import '../../core/services/leaderboard_service.dart';
 import '../../widgets/common/app_layout.dart';
 
 class AnalyticsScreen extends StatefulWidget {
@@ -11,73 +14,240 @@ class AnalyticsScreen extends StatefulWidget {
 }
 
 class _AnalyticsScreenState extends State<AnalyticsScreen> {
+  bool _loading = true;
+  String? _error;
+
+  // Counts from innovations table
+  int _total = 0;
+  int _approved = 0;
+  int _pending = 0;
+  int _rejected = 0;
+
+  // From leaderboard
+  double _myScore = 0;
+  int _myRank = 0;
+  List<Map<String, dynamic>> _deptBars = [];
+
+  // Student personal history
+  List<Map<String, dynamic>> _mySubmissions = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final uid = AuthService.currentUserId;
+      final profile = uid != null ? await AuthService.getMyProfile() : null;
+
+      // ── Status counts ────────────────────────────────────────────────────
+      Map<String, int> counts = {};
+      if (widget.role == 'admin') {
+        counts = await InnovationService.fetchStatusCounts();
+      } else if (widget.role == 'faculty' && profile?.department != null) {
+        counts = await InnovationService.fetchStatusCounts(
+          department: profile!.department,
+        );
+      } else if (widget.role == 'student' && uid != null) {
+        final mine = await InnovationService.fetchMine(uid);
+        for (final inn in mine) {
+          counts[inn.status] = (counts[inn.status] ?? 0) + 1;
+        }
+        _mySubmissions = mine
+            .map(
+              (inn) => {
+                'title': inn.title,
+                'type': inn.type ?? 'Research',
+                'date': inn.createdAt != null ? _fmtDate(inn.createdAt!) : '—',
+                'status': _cap(inn.status),
+              },
+            )
+            .toList();
+      }
+
+      _total = counts.values.fold(0, (a, b) => a + b);
+      _approved = counts['approved'] ?? 0;
+      _pending = counts['pending'] ?? 0;
+      _rejected = counts['rejected'] ?? 0;
+
+      // ── My leaderboard entry ─────────────────────────────────────────────
+      if (uid != null && widget.role != 'admin') {
+        final entry = await LeaderboardService.fetchForUser(uid);
+        _myScore = entry?.totalPoints ?? 0;
+        _myRank = entry?.rank ?? 0;
+      }
+
+      // ── Dept aggregate bars ──────────────────────────────────────────────
+      final deptSummary = await LeaderboardService.fetchDeptSummary();
+      final colors = [
+        AppTheme.primary,
+        AppTheme.secondary,
+        AppTheme.warning,
+        AppTheme.accent,
+        AppTheme.danger,
+      ];
+      final maxPts = deptSummary.isEmpty
+          ? 1
+          : (deptSummary.first['pts'] as int);
+      _deptBars = deptSummary
+          .take(5)
+          .toList()
+          .asMap()
+          .entries
+          .map(
+            (e) => {
+              'name': e.value['name'],
+              'pts': e.value['pts'],
+              'pct': maxPts > 0 ? (e.value['pts'] as int) / maxPts : 0.0,
+              'color': colors[e.key % colors.length],
+            },
+          )
+          .toList();
+
+      setState(() => _loading = false);
+    } catch (e) {
+      setState(() {
+        _loading = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  String _fmtDate(DateTime d) {
+    const m = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${m[d.month - 1]} ${d.day}, ${d.year}';
+  }
+
+  String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
+
+  // ── Build ─────────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
-    final t = TC.of(context);
-
     return AppLayout(
       title: 'Analytics',
       role: widget.role,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildKpiRow(context),
-          const SizedBox(height: 24),
-          _buildChartsRow(context),
-          const SizedBox(height: 24),
-          if (widget.role == 'admin') _buildComparativeTable(context),
-          if (widget.role == 'student') _buildPersonalStats(context),
-        ],
+      child: _loading
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(60),
+                child: CircularProgressIndicator(),
+              ),
+            )
+          : _error != null
+          ? _buildError(context)
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildKpiRow(context),
+                const SizedBox(height: 24),
+                _buildChartsRow(context),
+                const SizedBox(height: 24),
+                if (widget.role == 'admin') _buildDeptTable(context),
+                if (widget.role == 'student') _buildPersonalStats(context),
+              ],
+            ),
+    );
+  }
+
+  Widget _buildError(BuildContext context) {
+    final t = TC.of(context);
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(40),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.error_outline, color: AppTheme.danger, size: 40),
+            const SizedBox(height: 12),
+            Text(
+              'Failed to load analytics',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+                color: t.text,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _error ?? '',
+              style: TextStyle(fontSize: 12, color: t.muted),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: _load,
+              icon: const Icon(Icons.refresh, size: 14),
+              label: const Text('Try Again'),
+            ),
+          ],
+        ),
       ),
     );
   }
+
+  // ── KPI row ───────────────────────────────────────────────────────────────
 
   Widget _buildKpiRow(BuildContext context) {
     final t = TC.of(context);
 
     final List<Map<String, dynamic>> kpis;
-
     if (widget.role == 'admin') {
       kpis = [
         {
-          'label': 'Total Papers',
-          'value': '2,845',
-          'trend': '+12%',
+          'label': 'Total Submissions',
+          'value': '$_total',
           'color': AppTheme.primary,
           'icon': Icons.article_outlined,
         },
         {
-          'label': 'Patents Filed',
-          'value': '142',
-          'trend': '+5%',
-          'color': AppTheme.secondary,
-          'icon': Icons.military_tech_outlined,
-        },
-        {
-          'label': 'Grants Won',
-          'value': '\$12.4M',
-          'trend': '+8%',
-          'color': AppTheme.warning,
-          'icon': Icons.attach_money,
-        },
-        {
-          'label': 'Startups',
-          'value': '38',
-          'trend': '+24%',
+          'label': 'Approved',
+          'value': '$_approved',
           'color': AppTheme.accent,
-          'icon': Icons.rocket_launch_outlined,
+          'icon': Icons.check_circle_outline,
         },
         {
-          'label': 'Awards',
-          'value': '85',
-          'trend': '0%',
-          'color': t.muted,
-          'icon': Icons.emoji_events_outlined,
+          'label': 'Pending',
+          'value': '$_pending',
+          'color': AppTheme.warning,
+          'icon': Icons.hourglass_empty_outlined,
         },
         {
-          'label': 'Innovation Score',
-          'value': '94.2',
-          'trend': '+3%',
+          'label': 'Rejected',
+          'value': '$_rejected',
+          'color': AppTheme.danger,
+          'icon': Icons.cancel_outlined,
+        },
+        {
+          'label': 'Departments',
+          'value': '${_deptBars.length}',
+          'color': AppTheme.secondary,
+          'icon': Icons.account_tree_outlined,
+        },
+        {
+          'label': 'Approval Rate',
+          'value': _total > 0
+              ? '${((_approved / _total) * 100).toStringAsFixed(1)}%'
+              : '—',
           'color': AppTheme.primary,
           'icon': Icons.star_outline,
         },
@@ -85,61 +255,53 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     } else if (widget.role == 'faculty') {
       kpis = [
         {
-          'label': 'My Papers',
-          'value': '12',
-          'trend': '+20%',
+          'label': 'Dept Submissions',
+          'value': '$_total',
           'color': AppTheme.primary,
           'icon': Icons.article_outlined,
         },
         {
-          'label': 'My Patents',
-          'value': '3',
-          'trend': '+100%',
-          'color': AppTheme.secondary,
-          'icon': Icons.military_tech_outlined,
-        },
-        {
-          'label': 'Dept Submissions',
-          'value': '142',
-          'trend': '+8%',
-          'color': AppTheme.warning,
-          'icon': Icons.people_outline,
+          'label': 'Approved',
+          'value': '$_approved',
+          'color': AppTheme.accent,
+          'icon': Icons.check_circle_outline,
         },
         {
           'label': 'Pending Reviews',
-          'value': '28',
-          'trend': '-5%',
-          'color': AppTheme.danger,
+          'value': '$_pending',
+          'color': AppTheme.warning,
           'icon': Icons.hourglass_empty_outlined,
+        },
+        {
+          'label': 'Rejected',
+          'value': '$_rejected',
+          'color': AppTheme.danger,
+          'icon': Icons.cancel_outlined,
         },
       ];
     } else {
       kpis = [
         {
           'label': 'My Submissions',
-          'value': '12',
-          'trend': '+10%',
+          'value': '$_total',
           'color': AppTheme.primary,
           'icon': Icons.upload_file_outlined,
         },
         {
           'label': 'Approved',
-          'value': '8',
-          'trend': '+5%',
+          'value': '$_approved',
           'color': AppTheme.accent,
           'icon': Icons.check_circle_outline,
         },
         {
           'label': 'My Score',
-          'value': '850',
-          'trend': '+15%',
+          'value': _myScore > 0 ? _myScore.toStringAsFixed(0) : '—',
           'color': AppTheme.secondary,
           'icon': Icons.star_outline,
         },
         {
           'label': 'Global Rank',
-          'value': '#42',
-          'trend': '+3',
+          'value': _myRank > 0 ? '#$_myRank' : '—',
           'color': AppTheme.warning,
           'icon': Icons.leaderboard_outlined,
         },
@@ -170,34 +332,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Icon(
-                    k['icon'] as IconData,
-                    color: k['color'] as Color,
-                    size: 18,
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppTheme.accent.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      k['trend'] as String,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: AppTheme.accent,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              Icon(k['icon'] as IconData, color: k['color'] as Color, size: 18),
               const Spacer(),
               Text(
                 k['value'] as String,
@@ -218,12 +353,15 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     );
   }
 
+  // ── Charts row ────────────────────────────────────────────────────────────
+
   Widget _buildChartsRow(BuildContext context) {
     final t = TC.of(context);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Left: trend chart placeholder
         Expanded(
           flex: 2,
           child: Container(
@@ -239,44 +377,23 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.role == 'student'
-                              ? 'My Innovation Trend'
-                              : widget.role == 'faculty'
-                              ? 'Department Trend'
-                              : 'Yearly Growth Trend',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                            color: t.text,
-                          ),
-                        ),
-                        Text(
-                          widget.role == 'student'
-                              ? 'Your personal performance over time'
-                              : 'Performance metrics over last 5 years',
-                          style: TextStyle(fontSize: 12, color: t.muted),
-                        ),
-                      ],
-                    ),
-                    Row(
-                      children: [
-                        _Legend(color: AppTheme.primary, label: 'Papers'),
-                        const SizedBox(width: 12),
-                        _Legend(color: AppTheme.secondary, label: 'Patents'),
-                        if (widget.role != 'student') ...[
-                          const SizedBox(width: 12),
-                          _Legend(color: AppTheme.accent, label: 'Grants'),
-                        ],
-                      ],
-                    ),
-                  ],
+                Text(
+                  widget.role == 'student'
+                      ? 'My Innovation Trend'
+                      : widget.role == 'faculty'
+                      ? 'Department Trend'
+                      : 'Yearly Growth Trend',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 15,
+                    color: t.text,
+                  ),
+                ),
+                Text(
+                  widget.role == 'student'
+                      ? 'Your personal performance over time'
+                      : 'Performance metrics over last 5 years',
+                  style: TextStyle(fontSize: 12, color: t.muted),
                 ),
                 const SizedBox(height: 16),
                 Expanded(
@@ -286,10 +403,16 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Center(
-                      child: Text(
-                        'fl_chart — Line chart\n(coming soon)',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: t.muted, fontSize: 13),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.show_chart, size: 32, color: t.muted),
+                          const SizedBox(height: 8),
+                          Text(
+                            'fl_chart integration coming soon',
+                            style: TextStyle(color: t.muted, fontSize: 12),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -299,6 +422,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           ),
         ),
         const SizedBox(width: 16),
+        // Right: dept bars + status donut
         Expanded(
           flex: 1,
           child: Column(
@@ -318,72 +442,78 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          widget.role == 'student'
-                              ? 'Your Rank vs Others'
-                              : 'Department Performance',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 13,
-                            color: t.text,
-                          ),
-                        ),
-                        if (widget.role != 'student')
-                          TextButton(
-                            onPressed: () {},
-                            child: const Text(
-                              'View All',
-                              style: TextStyle(fontSize: 12),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    ..._getDeptData().map(
-                      (d) => Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  d['name'] as String,
-                                  style: TextStyle(fontSize: 12, color: t.text),
-                                ),
-                                Text(
-                                  '${((d['pct'] as double) * 100).toInt()}%',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 4),
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(4),
-                              child: LinearProgressIndicator(
-                                value: d['pct'] as double,
-                                backgroundColor: t.div,
-                                valueColor: AlwaysStoppedAnimation<Color>(
-                                  d['color'] as Color,
-                                ),
-                                minHeight: 6,
-                              ),
-                            ),
-                          ],
-                        ),
+                    Text(
+                      widget.role == 'student'
+                          ? 'Your Rank vs Others'
+                          : 'Department Performance',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 13,
+                        color: t.text,
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    if (_deptBars.isEmpty)
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            'No leaderboard data yet',
+                            style: TextStyle(color: t.muted, fontSize: 12),
+                          ),
+                        ),
+                      )
+                    else
+                      ..._deptBars.map(
+                        (d) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      d['name'] as String,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: t.text,
+                                      ),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${d['pts']} pts',
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(4),
+                                child: LinearProgressIndicator(
+                                  value: (d['pct'] as double).clamp(0.0, 1.0),
+                                  backgroundColor: t.div,
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    d['color'] as Color,
+                                  ),
+                                  minHeight: 6,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
               const SizedBox(height: 16),
+              // Status breakdown with real numbers
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
@@ -403,7 +533,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Distribution Type',
+                            'Status Breakdown',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               fontSize: 13,
@@ -412,36 +542,32 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                           ),
                           const SizedBox(height: 8),
                           _Legend(
-                            color: AppTheme.primary,
-                            label: 'Papers (45%)',
-                          ),
-                          _Legend(
-                            color: AppTheme.secondary,
-                            label: 'Patents (25%)',
-                          ),
-                          _Legend(
                             color: AppTheme.accent,
-                            label: 'Grants (20%)',
+                            label: 'Approved ($_approved)',
                           ),
                           _Legend(
                             color: AppTheme.warning,
-                            label: 'Startups (10%)',
+                            label: 'Pending ($_pending)',
+                          ),
+                          _Legend(
+                            color: AppTheme.danger,
+                            label: 'Rejected ($_rejected)',
                           ),
                         ],
                       ),
                     ),
                     Container(
-                      width: 70,
-                      height: 70,
+                      width: 64,
+                      height: 64,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        border: Border.all(color: AppTheme.primary, width: 16),
+                        border: Border.all(color: AppTheme.primary, width: 14),
                       ),
                       child: Center(
                         child: Text(
-                          '3,110',
+                          '$_total',
                           style: TextStyle(
-                            fontSize: 9,
+                            fontSize: 10,
                             fontWeight: FontWeight.bold,
                             color: t.text,
                           ),
@@ -458,73 +584,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     );
   }
 
-  List<Map<String, dynamic>> _getDeptData() {
-    if (widget.role == 'student') {
-      return [
-        {'name': 'Your Score', 'pct': 0.85, 'color': AppTheme.primary},
-        {'name': 'Class Average', 'pct': 0.62, 'color': AppTheme.secondary},
-        {'name': 'Top Student', 'pct': 0.98, 'color': AppTheme.accent},
-      ];
-    }
-    return [
-      {'name': 'Engineering', 'pct': 0.92, 'color': AppTheme.primary},
-      {'name': 'Science', 'pct': 0.85, 'color': AppTheme.secondary},
-      {'name': 'Business', 'pct': 0.64, 'color': AppTheme.warning},
-      {'name': 'Arts', 'pct': 0.45, 'color': AppTheme.accent},
-      {'name': 'Medicine', 'pct': 0.78, 'color': AppTheme.danger},
-    ];
-  }
+  // ── Dept table (admin) ────────────────────────────────────────────────────
 
-  Widget _buildComparativeTable(BuildContext context) {
+  Widget _buildDeptTable(BuildContext context) {
     final t = TC.of(context);
-
-    final departments = [
-      {
-        'dept': 'Computer Science & Eng.',
-        'papers': '432',
-        'patents': '24',
-        'grants': '\$4.2M',
-        'startups': '12',
-        'growth': '+18.5%',
-        'positive': true,
-      },
-      {
-        'dept': 'Biomedical Sciences',
-        'papers': '385',
-        'patents': '31',
-        'grants': '\$6.8M',
-        'startups': '8',
-        'growth': '+12.2%',
-        'positive': true,
-      },
-      {
-        'dept': 'Mechanical Engineering',
-        'papers': '210',
-        'patents': '18',
-        'grants': '\$2.1M',
-        'startups': '5',
-        'growth': '+4.1%',
-        'positive': true,
-      },
-      {
-        'dept': 'Business Administration',
-        'papers': '145',
-        'patents': '2',
-        'grants': '\$0.9M',
-        'startups': '15',
-        'growth': '+9.3%',
-        'positive': true,
-      },
-      {
-        'dept': 'Physics & Astronomy',
-        'papers': '198',
-        'patents': '5',
-        'grants': '\$3.5M',
-        'startups': '1',
-        'growth': '-1.2%',
-        'positive': false,
-      },
-    ];
 
     return Container(
       decoration: BoxDecoration(
@@ -543,7 +606,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  'Comparative Department Analysis',
+                  'Department Performance',
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 15,
@@ -565,6 +628,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             ),
           ),
           Divider(height: 1, color: t.div),
+          // Header
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
             color: t.bg,
@@ -583,7 +647,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 ),
                 Expanded(
                   child: Text(
-                    'PAPERS',
+                    'TOTAL PTS',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -593,37 +657,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 ),
                 Expanded(
                   child: Text(
-                    'PATENTS',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    'GRANTS',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    'STARTUPS',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    'GROWTH',
+                    'SHARE',
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
@@ -635,69 +669,79 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             ),
           ),
           Divider(height: 1, color: t.div),
-          ...departments.map(
-            (d) => Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: t.div, width: 0.5)),
+          if (_deptBars.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Center(
+                child: Text(
+                  'No leaderboard data yet',
+                  style: TextStyle(color: t.muted, fontSize: 13),
+                ),
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: Text(
-                      d['dept'] as String,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: t.text,
+            )
+          else
+            ..._deptBars.map(
+              (d) => Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 14,
+                ),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: t.div, width: 0.5)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 10,
+                            height: 10,
+                            decoration: BoxDecoration(
+                              color: d['color'] as Color,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              d['name'] as String,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: t.text,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      d['papers'] as String,
-                      style: TextStyle(fontSize: 13, color: t.text),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      d['patents'] as String,
-                      style: TextStyle(fontSize: 13, color: t.text),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      d['grants'] as String,
-                      style: TextStyle(fontSize: 13, color: t.text),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      d['startups'] as String,
-                      style: TextStyle(fontSize: 13, color: t.text),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      d['growth'] as String,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: (d['positive'] as bool)
-                            ? AppTheme.accent
-                            : AppTheme.danger,
+                    Expanded(
+                      child: Text(
+                        '${d['pts']}',
+                        style: TextStyle(fontSize: 13, color: t.text),
                       ),
                     ),
-                  ),
-                ],
+                    Expanded(
+                      child: Text(
+                        '${((d['pct'] as double) * 100).toStringAsFixed(1)}%',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppTheme.accent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
           Padding(
             padding: const EdgeInsets.all(16),
             child: Text(
-              'Showing 5 of 12 departments',
+              'Showing ${_deptBars.length} department(s)',
               style: TextStyle(fontSize: 12, color: t.muted),
             ),
           ),
@@ -705,6 +749,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       ),
     );
   }
+
+  // ── Personal stats (student) ──────────────────────────────────────────────
 
   Widget _buildPersonalStats(BuildContext context) {
     final t = TC.of(context);
@@ -730,124 +776,103 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          ...[
-            {
-              'title': 'AI-Driven Waste Management',
-              'type': 'Project',
-              'date': 'Oct 24, 2023',
-              'status': 'Approved',
-              'score': '92',
-            },
-            {
-              'title': 'Sustainable Energy Paper',
-              'type': 'Paper',
-              'date': 'Oct 20, 2023',
-              'status': 'Pending',
-              'score': '-',
-            },
-            {
-              'title': 'Neural Network Algorithm',
-              'type': 'Patent',
-              'date': 'Oct 15, 2023',
-              'status': 'Rejected',
-              'score': '-',
-            },
-          ].map((s) {
-            final status = s['status']!;
-            final statusColor = status == 'Approved'
-                ? AppTheme.accent
-                : status == 'Pending'
-                ? AppTheme.warning
-                : AppTheme.danger;
-            return Container(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: t.div, width: 0.5)),
+          if (_mySubmissions.isEmpty)
+            Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Text(
+                  'No submissions yet',
+                  style: TextStyle(color: t.muted, fontSize: 13),
+                ),
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: Text(
-                      s['title']!,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: t.text,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: t.primary.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
+            )
+          else
+            ..._mySubmissions.map((s) {
+              final status = s['status'] as String;
+              final sc = status == 'Approved'
+                  ? AppTheme.accent
+                  : status == 'Pending'
+                  ? AppTheme.warning
+                  : AppTheme.danger;
+              return Container(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: t.div, width: 0.5)),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 3,
                       child: Text(
-                        s['type']!,
-                        style: TextStyle(fontSize: 11, color: t.primary),
+                        s['title'] as String,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: t.text,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      s['date']!,
-                      style: TextStyle(fontSize: 12, color: t.muted),
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: t.primary.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          s['type'] as String,
+                          style: TextStyle(fontSize: 11, color: t.primary),
+                        ),
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
+                    Expanded(
+                      child: Text(
+                        s['date'] as String,
+                        style: TextStyle(fontSize: 12, color: t.muted),
                       ),
-                      decoration: BoxDecoration(
-                        color: statusColor.withOpacity(0.1),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: statusColor,
-                              shape: BoxShape.circle,
+                    ),
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: sc.withOpacity(0.1),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: sc,
+                                shape: BoxShape.circle,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            status,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: statusColor,
-                              fontWeight: FontWeight.w500,
+                            const SizedBox(width: 4),
+                            Text(
+                              status,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: sc,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                  SizedBox(
-                    width: 60,
-                    child: Text(
-                      s['score']!,
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        color: t.text,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }),
+                  ],
+                ),
+              );
+            }),
         ],
       ),
     );
@@ -858,21 +883,23 @@ class _Legend extends StatelessWidget {
   final Color color;
   final String label;
   const _Legend({required this.color, required this.label});
-
   @override
   Widget build(BuildContext context) {
     final t = TC.of(context);
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 4),
-        Text(label, style: TextStyle(fontSize: 11, color: t.muted)),
-      ],
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 4),
+          Text(label, style: TextStyle(fontSize: 11, color: t.muted)),
+        ],
+      ),
     );
   }
 }

@@ -1,22 +1,16 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'supabase_client.dart';
 import '../models/models.dart';
+
 class AuthService {
   // ── Current session helpers ───────────────────────────────────────────────
 
-  /// Currently signed-in Supabase user. Null if not logged in.
   static User? get currentUser => sb.auth.currentUser;
-
-  /// UUID of the currently signed-in user.
   static String? get currentUserId => currentUser?.id;
-
-  /// Stream that emits every time auth state changes (login / logout).
   static Stream<AuthState> get authStateChanges => sb.auth.onAuthStateChange;
 
   // ── Sign in ───────────────────────────────────────────────────────────────
 
-  /// Signs in with email + password.
-  /// Returns the [Profile] on success, throws on failure.
   static Future<Profile> signIn({
     required String email,
     required String password,
@@ -25,13 +19,9 @@ class AuthService {
       email: email,
       password: password,
     );
-
     final uid = res.user?.id;
     if (uid == null) throw Exception('Login failed — no user returned.');
-
-    // Fetch the profile row so the app has role + department immediately
-    final profile = await _fetchProfile(uid);
-    return profile;
+    return _fetchProfile(uid);
   }
 
   // ── Sign out ──────────────────────────────────────────────────────────────
@@ -40,17 +30,11 @@ class AuthService {
 
   // ── Profile ───────────────────────────────────────────────────────────────
 
-  /// Fetch profile for any uid.
   static Future<Profile> _fetchProfile(String uid) async {
-    final data = await sb
-        .from('profiles')
-        .select()
-        .eq('id', uid)
-        .single();
+    final data = await sb.from('profiles').select().eq('id', uid).single();
     return Profile.fromMap(data);
   }
 
-  /// Fetch and return the currently signed-in user's profile.
   static Future<Profile?> getMyProfile() async {
     final uid = currentUserId;
     if (uid == null) return null;
@@ -65,11 +49,30 @@ class AuthService {
   }) async {
     final uid = currentUserId;
     if (uid == null) throw Exception('Not authenticated');
-    await sb.from('profiles').update({
-      'full_name': ?fullName,
-      'department': ?department,
-      'avatar_url': ?avatarUrl,
+
+    // Build the map only with non-null values
+    final updates = <String, dynamic>{
       'updated_at': DateTime.now().toIso8601String(),
-    }).eq('id', uid);
+    };
+    if (fullName != null) updates['full_name'] = fullName;
+    if (department != null) updates['department'] = department;
+    if (avatarUrl != null) updates['avatar_url'] = avatarUrl;
+
+    await sb.from('profiles').update(updates).eq('id', uid);
+  }
+
+  // ── Password ──────────────────────────────────────────────────────────────
+
+  /// Updates the password for the currently signed-in user.
+  /// Supabase handles this via the auth API — no old password needed
+  /// (the user is already authenticated via their session token).
+  static Future<void> updatePassword(String newPassword) async {
+    if (newPassword.length < 6) {
+      throw Exception('Password must be at least 6 characters.');
+    }
+    final res = await sb.auth.updateUser(UserAttributes(password: newPassword));
+    if (res.user == null) {
+      throw Exception('Password update failed — please try again.');
+    }
   }
 }

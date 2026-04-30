@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../app.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/models/models.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/settings_service.dart';
 import '../../widgets/common/app_layout.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -15,11 +18,18 @@ class _SettingsScreenState extends State<SettingsScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
 
-  // ── Profile state ────────────────────────────────────────────────────────
-  final _nameController = TextEditingController(text: 'Alex Rivera');
-  final _emailController = TextEditingController(text: 'alex@institution.edu');
+  // ── Loading state ─────────────────────────────────────────────────────────
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+
+  // ── Profile state (loaded from DB) ────────────────────────────────────────
+  Profile? _profile;
+  late TextEditingController _nameController;
+  late TextEditingController _emailController;
   String _selectedDept = 'Computer Science';
-  // Password dialog controllers
+
+  // Password dialog
   final _oldPassCtrl = TextEditingController();
   final _newPassCtrl = TextEditingController();
   final _confirmPassCtrl = TextEditingController();
@@ -27,56 +37,30 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _obscureNew = true;
   bool _obscureConfirm = true;
 
-  // ── Preferences state ────────────────────────────────────────────────────
+  // ── Preferences state (loaded from DB) ────────────────────────────────────
+  UserPreferences? _prefs;
   bool pushNotifications = true;
   bool emailDigest = false;
   bool systemAlerts = true;
-  String selectedLanguage = 'English (US)';
 
-  // ── Indicator config (admin only) ────────────────────────────────────────
-  final List<Map<String, dynamic>> indicators = [
-    {
-      'name': 'Academic Papers',
-      'category': 'RESEARCH',
-      'weight': 40,
-      'active': true,
-    },
-    {
-      'name': 'Patents Filed',
-      'category': 'INNOVATION',
-      'weight': 35,
-      'active': true,
-    },
-    {
-      'name': 'Conference Speakers',
-      'category': 'PRESENCE',
-      'weight': 25,
-      'active': false,
-    },
-    {
-      'name': 'Grants Received',
-      'category': 'FUNDING',
-      'weight': 30,
-      'active': true,
-    },
-    {
-      'name': 'Startups Incubated',
-      'category': 'INNOVATION',
-      'weight': 20,
-      'active': true,
-    },
-  ];
+  // ── Indicator config (admin — loaded from DB) ─────────────────────────────
+  List<Indicator> _dbIndicators = [];
+  // Local display list (mirrors DB + unsaved additions)
+  List<Map<String, dynamic>> indicators = [];
 
-  // ── Add indicator dialog state ───────────────────────────────────────────
+  // Add indicator dialog
   final _newIndicatorNameCtrl = TextEditingController();
-  String? _newIndicatorCategory;
   final _newIndicatorWeightCtrl = TextEditingController();
+  String? _newIndicatorCategory;
 
   @override
   void initState() {
     super.initState();
     final tabCount = widget.role == 'admin' ? 3 : 2;
     _tabController = TabController(length: tabCount, vsync: this);
+    _nameController = TextEditingController();
+    _emailController = TextEditingController();
+    _load();
   }
 
   @override
@@ -92,21 +76,219 @@ class _SettingsScreenState extends State<SettingsScreen>
     super.dispose();
   }
 
-  // ── Helpers ──────────────────────────────────────────────────────────────
+  // ── Data loading ──────────────────────────────────────────────────────────
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final uid = AuthService.currentUserId;
+
+      // Profile
+      _profile = uid != null ? await AuthService.getMyProfile() : null;
+      if (_profile != null) {
+        _nameController.text = _profile!.fullName ?? '';
+        _emailController.text = _profile!.email ?? '';
+        // All valid dropdown values — must match the items list exactly
+        const _validDepts = [
+          'Computer Science',
+          'Engineering',
+          'Science',
+          'Arts',
+          'Business',
+          'Management',
+          'Information Tech',
+          'Administration',
+          'Medicine',
+          'Other',
+        ];
+        final _rawDept = _profile!.department ?? 'Computer Science';
+        _selectedDept = _validDepts.contains(_rawDept) ? _rawDept : 'Other';
+      }
+
+      // Preferences
+      if (uid != null) {
+        _prefs = await SettingsService.fetchPreferences(uid);
+        if (_prefs != null) {
+          pushNotifications = _prefs!.pushNotifications;
+          emailDigest = _prefs!.emailDigest;
+          systemAlerts = _prefs!.systemAlerts;
+          // Apply saved dark mode preference to the theme
+          if (_prefs!.darkMode != ThemeNotifier.isDark(context)) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              ThemeNotifier.of(context).value = _prefs!.darkMode;
+            });
+          }
+        }
+      }
+
+      // Indicators (admin only)
+      if (widget.role == 'admin') {
+        _dbIndicators = await SettingsService.fetchIndicators();
+        indicators = _dbIndicators
+            .map(
+              (ind) => {
+                'id': ind.indicatorId,
+                'name': ind.name,
+                'category':
+                    'RESEARCH', // DB doesn't store category; default gracefully
+                'weight': (ind.weight * 100).toInt().clamp(0, 100),
+                'active': true,
+              },
+            )
+            .toList();
+      }
+
+      setState(() => _loading = false);
+    } catch (e) {
+      setState(() {
+        _loading = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  // ── Save helpers ──────────────────────────────────────────────────────────
+
+  Future<void> _saveProfile() async {
+    if (_nameController.text.trim().isEmpty) {
+      _snack('Name cannot be empty');
+      return;
+    }
+    if (!_emailController.text.contains('@')) {
+      _snack('Please enter a valid email');
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await AuthService.updateProfile(
+        fullName: _nameController.text.trim(),
+        department: _selectedDept,
+      );
+      setState(() => _saving = false);
+      _snack('Profile saved successfully!');
+    } catch (e) {
+      setState(() => _saving = false);
+      _snack('Failed to save profile: $e');
+    }
+  }
+
+  Future<void> _savePreferences() async {
+    final uid = AuthService.currentUserId;
+    if (uid == null) {
+      _snack('Not logged in');
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      final prefs = UserPreferences(
+        userId: uid,
+        darkMode: ThemeNotifier.isDark(context),
+        pushNotifications: pushNotifications,
+        emailDigest: emailDigest,
+        systemAlerts: systemAlerts,
+        language: 'English (US)',
+      );
+      await SettingsService.savePreferences(prefs);
+      setState(() => _saving = false);
+      _snack('Preferences saved!');
+    } catch (e) {
+      setState(() => _saving = false);
+      _snack('Failed to save preferences: $e');
+    }
+  }
+
+  Future<void> _saveIndicatorWeight(int index) async {
+    final ind = indicators[index];
+    final dbId = ind['id'] as int?;
+    if (dbId == null) return; // locally added, not yet in DB
+    try {
+      await SettingsService.updateIndicator(
+        indicatorId: dbId,
+        weight: (ind['weight'] as int) / 100.0,
+      );
+    } catch (e) {
+      _snack('Failed to save: $e');
+    }
+  }
+
+  Future<void> _saveAllIndicators() async {
+    setState(() => _saving = true);
+    try {
+      for (int i = 0; i < indicators.length; i++) {
+        await _saveIndicatorWeight(i);
+      }
+      setState(() => _saving = false);
+      _snack('Indicator configuration saved!');
+    } catch (e) {
+      setState(() => _saving = false);
+      _snack('Failed to save indicators: $e');
+    }
+  }
+
+  Future<void> _addIndicatorToDB(String name, double weight) async {
+    try {
+      final created = await SettingsService.createIndicator(
+        Indicator(name: name, weight: weight),
+      );
+      setState(() {
+        indicators.add({
+          'id': created.indicatorId,
+          'name': name,
+          'category': _newIndicatorCategory ?? 'RESEARCH',
+          'weight': (weight * 100).toInt(),
+          'active': true,
+        });
+      });
+      _snack('Indicator "$name" added!');
+    } catch (e) {
+      _snack('Failed to add indicator: $e');
+    }
+  }
+
+  Future<void> _changePassword() async {
+    if (_oldPassCtrl.text.isEmpty) {
+      _snack('Enter your current password');
+      return;
+    }
+    if (_newPassCtrl.text.length < 6) {
+      _snack('New password must be at least 6 characters');
+      return;
+    }
+    if (_newPassCtrl.text != _confirmPassCtrl.text) {
+      _snack('Passwords do not match');
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      // Supabase password update (requires user to be signed in)
+      await AuthService.updatePassword(_newPassCtrl.text);
+      setState(() => _saving = false);
+      if (mounted) Navigator.pop(context);
+      _snack('Password updated successfully!');
+    } catch (e) {
+      setState(() => _saving = false);
+      _snack('Failed: $e');
+    }
+  }
+
+  void _snack(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  // ── Theme helpers (same as before) ───────────────────────────────────────
 
   bool get _isDark => ThemeNotifier.isDark(context);
-
   Color get _cardColor => _isDark ? AppTheme.darkCard : AppTheme.card;
   Color get _bgColor => _isDark ? AppTheme.darkBg : AppTheme.bg;
-  Color get _dividerColor => _isDark ? AppTheme.darkDivider : AppTheme.divider;
+  Color get _divColor => _isDark ? AppTheme.darkDivider : AppTheme.divider;
   Color get _mutedColor => _isDark ? AppTheme.darkMuted : AppTheme.muted;
   Color get _textColor => _isDark ? AppTheme.darkText : const Color(0xFF111827);
   Color get _primaryColor => _isDark ? AppTheme.darkPrimary : AppTheme.primary;
   Color get _surfaceColor => _isDark ? AppTheme.darkSurface : AppTheme.bg;
-
-  void _snack(String msg) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
-  }
 
   // ── Build ─────────────────────────────────────────────────────────────────
 
@@ -115,55 +297,92 @@ class _SettingsScreenState extends State<SettingsScreen>
     return AppLayout(
       title: 'Settings',
       role: widget.role,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Tab bar
-          Container(
-            decoration: BoxDecoration(
-              color: _cardColor,
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(_isDark ? 0.3 : 0.05),
-                  blurRadius: 8,
+      child: _loading
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(60),
+                child: CircularProgressIndicator(),
+              ),
+            )
+          : _error != null
+          ? _buildError()
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Tab bar
+                Container(
+                  decoration: BoxDecoration(
+                    color: _cardColor,
+                    borderRadius: BorderRadius.circular(12),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withOpacity(_isDark ? 0.3 : 0.05),
+                        blurRadius: 8,
+                      ),
+                    ],
+                  ),
+                  child: TabBar(
+                    controller: _tabController,
+                    labelColor: _primaryColor,
+                    unselectedLabelColor: _mutedColor,
+                    indicatorColor: _primaryColor,
+                    indicatorSize: TabBarIndicatorSize.label,
+                    tabs: [
+                      const Tab(text: 'Profile'),
+                      if (widget.role == 'admin')
+                        const Tab(text: 'Indicator Config'),
+                      const Tab(text: 'Preferences'),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 20),
+                AnimatedBuilder(
+                  animation: _tabController,
+                  builder: (context, _) {
+                    final i = _tabController.index;
+                    if (widget.role == 'admin') {
+                      if (i == 0) return _buildProfile();
+                      if (i == 1) return _buildIndicatorConfig();
+                      return _buildPreferences();
+                    } else {
+                      if (i == 0) return _buildProfile();
+                      return _buildPreferences();
+                    }
+                  },
                 ),
               ],
             ),
-            child: TabBar(
-              controller: _tabController,
-              labelColor: _primaryColor,
-              unselectedLabelColor: _mutedColor,
-              indicatorColor: _primaryColor,
-              indicatorSize: TabBarIndicatorSize.label,
-              tabs: [
-                const Tab(text: 'Profile'),
-                if (widget.role == 'admin') const Tab(text: 'Indicator Config'),
-                const Tab(text: 'Preferences'),
-              ],
-            ),
+    );
+  }
+
+  Widget _buildError() {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.error_outline, color: AppTheme.danger, size: 40),
+          const SizedBox(height: 12),
+          Text(
+            'Failed to load settings',
+            style: TextStyle(color: _textColor, fontWeight: FontWeight.bold),
           ),
-          const SizedBox(height: 20),
-          AnimatedBuilder(
-            animation: _tabController,
-            builder: (context, _) {
-              final index = _tabController.index;
-              if (widget.role == 'admin') {
-                if (index == 0) return _buildProfile();
-                if (index == 1) return _buildIndicatorConfig();
-                return _buildPreferences();
-              } else {
-                if (index == 0) return _buildProfile();
-                return _buildPreferences();
-              }
-            },
+          const SizedBox(height: 6),
+          Text(
+            _error ?? '',
+            style: TextStyle(color: _mutedColor, fontSize: 12),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton.icon(
+            onPressed: _load,
+            icon: const Icon(Icons.refresh, size: 14),
+            label: const Text('Retry'),
           ),
         ],
       ),
     );
   }
 
-  // ── Profile tab ──────────────────────────────────────────────────────────
+  // ── Profile tab ───────────────────────────────────────────────────────────
 
   Widget _buildProfile() {
     return Column(
@@ -182,23 +401,32 @@ class _SettingsScreenState extends State<SettingsScreen>
                       CircleAvatar(
                         radius: 36,
                         backgroundColor: _primaryColor.withOpacity(0.15),
-                        child: Text(
-                          _nameController.text.isNotEmpty
-                              ? _nameController.text[0]
-                              : 'A',
-                          style: TextStyle(
-                            fontSize: 28,
-                            color: _primaryColor,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
+                        backgroundImage:
+                            (_profile?.avatarUrl != null &&
+                                _profile!.avatarUrl!.isNotEmpty)
+                            ? NetworkImage(_profile!.avatarUrl!)
+                            : null,
+                        child:
+                            (_profile?.avatarUrl == null ||
+                                _profile!.avatarUrl!.isEmpty)
+                            ? Text(
+                                _nameController.text.isNotEmpty
+                                    ? _nameController.text[0].toUpperCase()
+                                    : 'U',
+                                style: TextStyle(
+                                  fontSize: 28,
+                                  color: _primaryColor,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              )
+                            : null,
                       ),
                       Positioned(
                         bottom: 0,
                         right: 0,
                         child: GestureDetector(
                           onTap: () => _snack(
-                            'Photo upload will be available after database setup',
+                            'Photo upload requires storage integration',
                           ),
                           child: Container(
                             padding: const EdgeInsets.all(4),
@@ -221,7 +449,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        _nameController.text,
+                        _nameController.text.isNotEmpty
+                            ? _nameController.text
+                            : 'Unknown',
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.bold,
@@ -257,7 +487,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ],
               ),
               const SizedBox(height: 24),
-              Divider(color: _dividerColor),
+              Divider(color: _divColor),
               const SizedBox(height: 16),
               Row(
                 children: [
@@ -269,6 +499,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         TextField(
                           controller: _nameController,
                           onChanged: (_) => setState(() {}),
+                          style: TextStyle(color: _textColor),
                           decoration: _inputDec('Your full name'),
                         ),
                       ],
@@ -282,6 +513,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                         _label('Email Address'),
                         TextField(
                           controller: _emailController,
+                          // Email changes require Supabase Admin API — disable editing
+                          readOnly: true,
+                          style: TextStyle(color: _mutedColor),
                           decoration: _inputDec('your@email.com'),
                         ),
                       ],
@@ -298,7 +532,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       children: [
                         _label('Department'),
                         DropdownButtonFormField<String>(
-                          initialValue: _selectedDept,
+                          value: _selectedDept,
                           decoration: _inputDec(''),
                           dropdownColor: _cardColor,
                           style: TextStyle(fontSize: 13, color: _textColor),
@@ -309,6 +543,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                                     'Science',
                                     'Arts',
                                     'Business',
+                                    'Management',
+                                    'Information Tech',
+                                    'Administration',
+                                    'Medicine',
+                                    'Other',
                                   ]
                                   .map(
                                     (d) => DropdownMenuItem(
@@ -341,7 +580,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             vertical: 14,
                           ),
                           decoration: BoxDecoration(
-                            border: Border.all(color: _dividerColor),
+                            border: Border.all(color: _divColor),
                             borderRadius: BorderRadius.circular(8),
                             color: _surfaceColor,
                           ),
@@ -379,19 +618,17 @@ class _SettingsScreenState extends State<SettingsScreen>
                     label: const Text('Change Password'),
                   ),
                   ElevatedButton(
-                    onPressed: () {
-                      if (_nameController.text.trim().isEmpty) {
-                        _snack('Name cannot be empty');
-                        return;
-                      }
-                      if (!_emailController.text.contains('@')) {
-                        _snack('Please enter a valid email');
-                        return;
-                      }
-                      setState(() {}); // refresh avatar initials
-                      _snack('Profile saved successfully!');
-                    },
-                    child: const Text('Save Changes'),
+                    onPressed: _saving ? null : _saveProfile,
+                    child: _saving
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : const Text('Save Changes'),
                   ),
                 ],
               ),
@@ -402,7 +639,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  // ── Indicator Config tab ─────────────────────────────────────────────────
+  // ── Indicator Config tab (admin) ──────────────────────────────────────────
 
   Widget _buildIndicatorConfig() {
     return Column(
@@ -421,11 +658,11 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
           child: Column(
             children: [
-              // Header
+              // Table header
               Container(
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: _dividerColor)),
+                  border: Border(bottom: BorderSide(color: _divColor)),
                 ),
                 child: Row(
                   children: [
@@ -462,7 +699,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   padding: const EdgeInsets.symmetric(vertical: 14),
                   decoration: BoxDecoration(
                     border: Border(
-                      bottom: BorderSide(color: _dividerColor, width: 0.5),
+                      bottom: BorderSide(color: _divColor, width: 0.5),
                     ),
                   ),
                   child: Row(
@@ -512,6 +749,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 onChanged: (v) => setState(
                                   () => indicators[i]['weight'] = v.toInt(),
                                 ),
+                                onChangeEnd: (_) => _saveIndicatorWeight(i),
                               ),
                             ),
                             SizedBox(
@@ -552,7 +790,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   size: 16,
                                   color: _mutedColor,
                                 ),
-                                tooltip: 'Edit',
                                 onPressed: () =>
                                     _showEditIndicatorDialog(context, i),
                               ),
@@ -567,7 +804,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   size: 16,
                                   color: AppTheme.danger,
                                 ),
-                                tooltip: 'Delete',
                                 onPressed: () =>
                                     _confirmDeleteIndicator(context, i),
                               ),
@@ -583,8 +819,17 @@ class _SettingsScreenState extends State<SettingsScreen>
               Align(
                 alignment: Alignment.centerRight,
                 child: ElevatedButton(
-                  onPressed: () => _snack('Indicator configuration saved!'),
-                  child: const Text('Save Configuration'),
+                  onPressed: _saving ? null : _saveAllIndicators,
+                  child: _saving
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Save Configuration'),
                 ),
               ),
             ],
@@ -594,7 +839,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  // ── Preferences tab ──────────────────────────────────────────────────────
+  // ── Preferences tab ───────────────────────────────────────────────────────
 
   Widget _buildPreferences() {
     final themeNotifier = ThemeNotifier.of(context);
@@ -604,7 +849,6 @@ class _SettingsScreenState extends State<SettingsScreen>
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Notifications card
             Expanded(
               child: _card(
                 title: 'Notification Preferences',
@@ -633,9 +877,17 @@ class _SettingsScreenState extends State<SettingsScreen>
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
-                        onPressed: () =>
-                            _snack('Notification preferences saved!'),
-                        child: const Text('Save Notifications'),
+                        onPressed: _saving ? null : _savePreferences,
+                        child: _saving
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text('Save Notifications'),
                       ),
                     ),
                   ],
@@ -643,7 +895,6 @@ class _SettingsScreenState extends State<SettingsScreen>
               ),
             ),
             const SizedBox(width: 16),
-            // System / theme card
             Expanded(
               child: _card(
                 title: 'System Preferences',
@@ -651,38 +902,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _label('Default Language'),
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedLanguage,
-                      decoration: _inputDec(''),
-                      dropdownColor: _cardColor,
-                      style: TextStyle(fontSize: 13, color: _textColor),
-                      items:
-                          [
-                                'English (US)',
-                                'Hindi',
-                                'Marathi',
-                                'French',
-                                'Spanish',
-                              ]
-                              .map(
-                                (l) => DropdownMenuItem(
-                                  value: l,
-                                  child: Text(
-                                    l,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: _textColor,
-                                    ),
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                      onChanged: (v) => setState(() => selectedLanguage = v!),
-                    ),
                     const SizedBox(height: 20),
                     _label('Interface Theme'),
-                    // Visual toggle cards
                     Row(
                       children: [
                         _themeOption(
@@ -690,9 +911,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                           icon: Icons.light_mode_outlined,
                           isSelected: !themeNotifier.value,
                           onTap: () {
-                            if (themeNotifier.value) {
+                            if (themeNotifier.value)
                               themeNotifier.value = false;
-                            }
                           },
                         ),
                         const SizedBox(width: 8),
@@ -700,17 +920,15 @@ class _SettingsScreenState extends State<SettingsScreen>
                           label: 'Dark',
                           icon: Icons.dark_mode_outlined,
                           isSelected: themeNotifier.value,
-                          onTap: () {
-                            if (!themeNotifier.value) {
-                              themeNotifier.value = true;
-                            }
-                          },
                           isDarkCard: true,
+                          onTap: () {
+                            if (!themeNotifier.value)
+                              themeNotifier.value = true;
+                          },
                         ),
                       ],
                     ),
                     const SizedBox(height: 16),
-                    // Switch mirrors the visual cards
                     ValueListenableBuilder<bool>(
                       valueListenable: themeNotifier,
                       builder: (ctx, dark, _) => _switchTile(
@@ -726,7 +944,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     SizedBox(
                       width: double.infinity,
                       child: ElevatedButton(
-                        onPressed: () => _snack('Preferences saved!'),
+                        onPressed: _saving ? null : _savePreferences,
                         child: const Text('Save Preferences'),
                       ),
                     ),
@@ -737,7 +955,6 @@ class _SettingsScreenState extends State<SettingsScreen>
           ],
         ),
         const SizedBox(height: 16),
-        // Data & compliance
         _card(
           title: 'Data & Compliance',
           icon: Icons.shield_outlined,
@@ -763,7 +980,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
                       onPressed: () => _snack(
-                        'Personal data export will be available after database setup',
+                        'Personal data export requires storage integration',
                       ),
                       icon: const Icon(Icons.download, size: 14),
                       label: const Text(
@@ -795,7 +1012,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
                       onPressed: () => _snack(
-                        'System logs export will be available after database setup',
+                        'System logs export requires storage integration',
                       ),
                       icon: const Icon(Icons.description_outlined, size: 14),
                       label: const Text(
@@ -873,7 +1090,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ),
               ],
               const Spacer(),
-              ?trailing,
+              if (trailing != null) trailing,
             ],
           ),
           const SizedBox(height: 20),
@@ -933,7 +1150,6 @@ class _SettingsScreenState extends State<SettingsScreen>
         ? (isSelected ? AppTheme.darkPrimary : AppTheme.darkCard)
         : (isSelected ? _primaryColor : _surfaceColor);
     final fg = isSelected ? Colors.white : _mutedColor;
-    final border = isSelected ? _primaryColor : _dividerColor;
 
     return Expanded(
       child: GestureDetector(
@@ -943,7 +1159,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: border),
+            border: Border.all(color: isSelected ? _primaryColor : _divColor),
           ),
           child: Column(
             children: [
@@ -975,49 +1191,43 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  Widget _label(String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w500,
-          color: _textColor,
-        ),
-      ),
-    );
-  }
-
-  Widget _tableHeader(String text) {
-    return Text(
+  Widget _label(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 6),
+    child: Text(
       text,
       style: TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w600,
-        color: _mutedColor,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: _textColor,
       ),
-    );
-  }
+    ),
+  );
 
-  InputDecoration _inputDec(String hint) {
-    return InputDecoration(
-      hintText: hint,
-      hintStyle: TextStyle(fontSize: 13, color: _mutedColor),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-      filled: true,
-      fillColor: _surfaceColor,
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: BorderSide(color: _dividerColor),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(8),
-        borderSide: BorderSide(color: _primaryColor, width: 1.5),
-      ),
-    );
-  }
+  Widget _tableHeader(String text) => Text(
+    text,
+    style: TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+      color: _mutedColor,
+    ),
+  );
+
+  InputDecoration _inputDec(String hint) => InputDecoration(
+    hintText: hint,
+    hintStyle: TextStyle(fontSize: 13, color: _mutedColor),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    filled: true,
+    fillColor: _surfaceColor,
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(8),
+      borderSide: BorderSide(color: _divColor),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(8),
+      borderSide: BorderSide(color: _primaryColor, width: 1.5),
+    ),
+  );
 
   // ── Dialogs ───────────────────────────────────────────────────────────────
 
@@ -1072,23 +1282,17 @@ class _SettingsScreenState extends State<SettingsScreen>
               child: const Text('Cancel'),
             ),
             ElevatedButton(
-              onPressed: () {
-                if (_oldPassCtrl.text.isEmpty) {
-                  _snack('Please enter your current password');
-                  return;
-                }
-                if (_newPassCtrl.text.length < 6) {
-                  _snack('New password must be at least 6 characters');
-                  return;
-                }
-                if (_newPassCtrl.text != _confirmPassCtrl.text) {
-                  _snack('New passwords do not match');
-                  return;
-                }
-                Navigator.pop(ctx);
-                _snack('Password updated successfully!');
-              },
-              child: const Text('Update Password'),
+              onPressed: _saving ? null : _changePassword,
+              child: _saving
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('Update Password'),
             ),
           ],
         ),
@@ -1114,7 +1318,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: _dividerColor),
+          borderSide: BorderSide(color: _divColor),
         ),
         suffixIcon: IconButton(
           icon: Icon(
@@ -1144,26 +1348,10 @@ class _SettingsScreenState extends State<SettingsScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
-                  controller: _newIndicatorNameCtrl,
-                  style: TextStyle(color: _textColor),
-                  decoration: InputDecoration(
-                    labelText: 'Metric Name',
-                    labelStyle: TextStyle(color: _mutedColor),
-                    filled: true,
-                    fillColor: _surfaceColor,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide(color: _dividerColor),
-                    ),
-                  ),
-                ),
+                _dlgField(ctrl: _newIndicatorNameCtrl, label: 'Metric Name'),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  initialValue: _newIndicatorCategory,
+                  value: _newIndicatorCategory,
                   hint: Text(
                     'Select Category',
                     style: TextStyle(color: _mutedColor),
@@ -1178,7 +1366,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide(color: _dividerColor),
+                      borderSide: BorderSide(color: _divColor),
                     ),
                   ),
                   items: ['RESEARCH', 'INNOVATION', 'FUNDING', 'PRESENCE']
@@ -1192,23 +1380,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   onChanged: (v) => setDlg(() => _newIndicatorCategory = v),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: _newIndicatorWeightCtrl,
+                _dlgField(
+                  ctrl: _newIndicatorWeightCtrl,
+                  label: 'Scoring Weight (%)',
                   keyboardType: TextInputType.number,
-                  style: TextStyle(color: _textColor),
-                  decoration: InputDecoration(
-                    labelText: 'Scoring Weight (%)',
-                    labelStyle: TextStyle(color: _mutedColor),
-                    filled: true,
-                    fillColor: _surfaceColor,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide(color: _dividerColor),
-                    ),
-                  ),
                 ),
               ],
             ),
@@ -1221,30 +1396,23 @@ class _SettingsScreenState extends State<SettingsScreen>
             ElevatedButton(
               onPressed: () {
                 final name = _newIndicatorNameCtrl.text.trim();
-                final weightStr = _newIndicatorWeightCtrl.text.trim();
+                final weight = int.tryParse(
+                  _newIndicatorWeightCtrl.text.trim(),
+                );
                 if (name.isEmpty) {
-                  _snack('Metric name is required');
+                  _snack('Name is required');
                   return;
                 }
                 if (_newIndicatorCategory == null) {
-                  _snack('Please select a category');
+                  _snack('Select a category');
                   return;
                 }
-                final weight = int.tryParse(weightStr);
                 if (weight == null || weight < 0 || weight > 100) {
-                  _snack('Weight must be a number between 0–100');
+                  _snack('Weight must be 0–100');
                   return;
                 }
-                setState(() {
-                  indicators.add({
-                    'name': name,
-                    'category': _newIndicatorCategory!,
-                    'weight': weight,
-                    'active': true,
-                  });
-                });
                 Navigator.pop(ctx);
-                _snack('Indicator "$name" added!');
+                _addIndicatorToDB(name, weight / 100.0);
               },
               child: const Text('Add'),
             ),
@@ -1273,26 +1441,10 @@ class _SettingsScreenState extends State<SettingsScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TextField(
-                  controller: nameCtrl,
-                  style: TextStyle(color: _textColor),
-                  decoration: InputDecoration(
-                    labelText: 'Metric Name',
-                    labelStyle: TextStyle(color: _mutedColor),
-                    filled: true,
-                    fillColor: _surfaceColor,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide(color: _dividerColor),
-                    ),
-                  ),
-                ),
+                _dlgField(ctrl: nameCtrl, label: 'Metric Name'),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  initialValue: cat,
+                  value: cat,
                   dropdownColor: _cardColor,
                   style: TextStyle(fontSize: 13, color: _textColor),
                   decoration: InputDecoration(
@@ -1305,7 +1457,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide(color: _dividerColor),
+                      borderSide: BorderSide(color: _divColor),
                     ),
                   ),
                   items: ['RESEARCH', 'INNOVATION', 'FUNDING', 'PRESENCE']
@@ -1319,23 +1471,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   onChanged: (v) => setDlg(() => cat = v),
                 ),
                 const SizedBox(height: 12),
-                TextField(
-                  controller: weightCtrl,
+                _dlgField(
+                  ctrl: weightCtrl,
+                  label: 'Scoring Weight (%)',
                   keyboardType: TextInputType.number,
-                  style: TextStyle(color: _textColor),
-                  decoration: InputDecoration(
-                    labelText: 'Scoring Weight (%)',
-                    labelStyle: TextStyle(color: _mutedColor),
-                    filled: true,
-                    fillColor: _surfaceColor,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                      borderSide: BorderSide(color: _dividerColor),
-                    ),
-                  ),
                 ),
               ],
             ),
@@ -1363,6 +1502,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   indicators[index]['weight'] = weight;
                 });
                 Navigator.pop(ctx);
+                _saveIndicatorWeight(index);
                 _snack('Indicator updated!');
               },
               child: const Text('Save'),
@@ -1402,22 +1542,41 @@ class _SettingsScreenState extends State<SettingsScreen>
       ),
     );
   }
-}
 
-// Small helper widget to avoid const-vs-param issues on header cells
-class _TableHeaderText extends StatelessWidget {
-  final String text;
-  const _TableHeaderText(this.text);
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      text,
-      style: const TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w600,
-        color: AppTheme.muted,
+  Widget _dlgField({
+    required TextEditingController ctrl,
+    required String label,
+    TextInputType keyboardType = TextInputType.text,
+  }) {
+    return TextField(
+      controller: ctrl,
+      keyboardType: keyboardType,
+      style: TextStyle(color: _textColor),
+      decoration: InputDecoration(
+        labelText: label,
+        labelStyle: TextStyle(color: _mutedColor),
+        filled: true,
+        fillColor: _surfaceColor,
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(color: _divColor),
+        ),
       ),
     );
   }
+}
+
+class _TableHeaderText extends StatelessWidget {
+  final String text;
+  const _TableHeaderText(this.text);
+  @override
+  Widget build(BuildContext context) => Text(
+    text,
+    style: const TextStyle(
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+      color: AppTheme.muted,
+    ),
+  );
 }

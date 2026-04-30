@@ -1,5 +1,10 @@
 import 'package:flutter/material.dart';
+import '../../app.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/models/models.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/report_service.dart';
+import '../../core/services/user_service.dart';
 import '../../widgets/common/app_layout.dart';
 
 class ReportsScreen extends StatefulWidget {
@@ -11,76 +16,28 @@ class ReportsScreen extends StatefulWidget {
 }
 
 class _ReportsScreenState extends State<ReportsScreen> {
-  String selectedReportType = 'Academic Innovation Performance';
+  // ── Config state ──────────────────────────────────────────────────────────
+  late String selectedReportType;
   String selectedDateRange = 'Last 30 Days';
   bool growthRate = true;
   bool kpiSummary = true;
   bool rawData = false;
   bool trendComparison = false;
 
-  String _certRecipient = 'Alex Rivera (Student - CS)';
+  // ── Certificate state ─────────────────────────────────────────────────────
   String _certAwardType = 'Innovation Excellence Award';
+  List<Profile> _allProfiles = [];
+  String? _certRecipientId;
+
+  // ── Report list state ─────────────────────────────────────────────────────
+  List<Report> _reports = [];
+  bool _loadingReports = true;
   String _reportSearch = '';
   final TextEditingController _reportSearchController = TextEditingController();
+
+  // ── Action state ──────────────────────────────────────────────────────────
   bool _isGenerating = false;
   bool _isPreviewing = false;
-
-  final List<Map<String, String>> allReports = [
-    {
-      'name': 'Quarterly Innovation Review',
-      'by': 'Admin Sarah',
-      'date': 'Oct 24, 2023',
-      'format': 'PDF',
-      'status': 'Ready',
-      'owner': 'admin',
-    },
-    {
-      'name': 'CS Dept. Publication Stats',
-      'by': 'Prof. Jameson',
-      'date': 'Oct 22, 2023',
-      'format': 'XLSX',
-      'status': 'Ready',
-      'owner': 'faculty',
-    },
-    {
-      'name': 'Annual Budgetary Forecast',
-      'by': 'Admin Sarah',
-      'date': 'Oct 20, 2023',
-      'format': 'PDF',
-      'status': 'Processing',
-      'owner': 'admin',
-    },
-    {
-      'name': 'My Innovation Summary',
-      'by': 'Alex P.',
-      'date': 'Oct 18, 2023',
-      'format': 'PDF',
-      'status': 'Ready',
-      'owner': 'student',
-    },
-  ];
-
-  List<Map<String, String>> get visibleReports {
-    List<Map<String, String>> base;
-    if (widget.role == 'admin') {
-      base = allReports;
-    } else if (widget.role == 'faculty') {
-      base = allReports
-          .where((r) => r['owner'] == 'faculty' || r['owner'] == 'admin')
-          .toList();
-    } else {
-      base = allReports.where((r) => r['owner'] == 'student').toList();
-    }
-    if (_reportSearch.isEmpty) return base;
-    final q = _reportSearch.toLowerCase();
-    return base
-        .where(
-          (r) =>
-              r['name']!.toLowerCase().contains(q) ||
-              r['by']!.toLowerCase().contains(q),
-        )
-        .toList();
-  }
 
   List<String> get reportTypes {
     if (widget.role == 'admin') {
@@ -101,10 +58,24 @@ class _ReportsScreenState extends State<ReportsScreen> {
     }
   }
 
+  List<Report> get _visibleReports {
+    if (_reportSearch.isEmpty) return _reports;
+    final q = _reportSearch.toLowerCase();
+    return _reports
+        .where(
+          (r) =>
+              (r.name ?? '').toLowerCase().contains(q) ||
+              (r.reportType ?? '').toLowerCase().contains(q),
+        )
+        .toList();
+  }
+
   @override
   void initState() {
     super.initState();
     selectedReportType = reportTypes.first;
+    _loadReports();
+    if (widget.role == 'admin') _loadProfiles();
   }
 
   @override
@@ -112,6 +83,41 @@ class _ReportsScreenState extends State<ReportsScreen> {
     _reportSearchController.dispose();
     super.dispose();
   }
+
+  Future<void> _loadReports() async {
+    setState(() => _loadingReports = true);
+    try {
+      final data = await ReportService.fetchAll(
+        scopeRole: widget.role == 'admin' ? null : widget.role,
+      );
+      if (mounted) setState(() => _reports = data);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to load reports: $e'),
+            backgroundColor: AppTheme.danger,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingReports = false);
+    }
+  }
+
+  Future<void> _loadProfiles() async {
+    try {
+      final profiles = await UserService.fetchAll();
+      if (mounted) {
+        setState(() {
+          _allProfiles = profiles;
+          if (profiles.isNotEmpty) _certRecipientId = profiles.first.id;
+        });
+      }
+    } catch (_) {}
+  }
+
+  // ── Actions ───────────────────────────────────────────────────────────────
 
   void _onPreviewReport() {
     setState(() => _isPreviewing = true);
@@ -127,93 +133,142 @@ class _ReportsScreenState extends State<ReportsScreen> {
     });
   }
 
-  void _onGenerateReport() {
+  Future<void> _onGenerateReport() async {
     if (!growthRate && !kpiSummary && !rawData && !trendComparison) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please select at least one metric to include.'),
+          content: Text('Please select at least one metric.'),
           backgroundColor: AppTheme.warning,
         ),
       );
       return;
     }
+    final uid = AuthService.currentUserId;
+    if (uid == null) return;
+
     setState(() => _isGenerating = true);
-    Future.delayed(const Duration(seconds: 2), () {
-      if (!mounted) return;
-      setState(() {
-        _isGenerating = false;
-        allReports.insert(0, {
-          'name': selectedReportType,
-          'by': widget.role == 'admin'
-              ? 'Admin Sarah'
-              : widget.role == 'faculty'
-              ? 'Prof. Jameson'
-              : 'Alex P.',
-          'date': _todayLabel(),
-          'format': 'PDF',
-          'status': 'Ready',
-          'owner': widget.role,
-        });
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('"$selectedReportType" generated successfully.'),
-          backgroundColor: AppTheme.accent,
-        ),
+    try {
+      final created = await ReportService.create(
+        name: selectedReportType,
+        reportType: selectedReportType,
+        dateRange: selectedDateRange,
+        format: 'PDF',
+        metrics: {
+          'growthRate': growthRate,
+          'kpiSummary': kpiSummary,
+          'rawData': rawData,
+          'trendComparison': trendComparison,
+        },
+        scopeRole: widget.role,
+        generatedByUuid: uid,
       );
-    });
+
+      // Simulate processing → ready after 2 s
+      await Future.delayed(const Duration(seconds: 2));
+      if (!mounted) return;
+
+      await ReportService.markReady(reportId: created.reportId!, fileUrl: '');
+
+      await _loadReports();
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('"$selectedReportType" generated successfully!'),
+            backgroundColor: AppTheme.accent,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: $e'),
+            backgroundColor: AppTheme.danger,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isGenerating = false);
+    }
   }
 
-  void _onDownloadReport(Map<String, String> report) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Downloading "${report['name']}"… (connect storage to enable real download)',
-        ),
-        backgroundColor: AppTheme.primary,
-      ),
-    );
-  }
-
-  void _onDeleteReport(Map<String, String> report) {
-    showDialog(
+  Future<void> _onDeleteReport(Report report) async {
+    final t = TC.of(context);
+    final confirm = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: const Text('Delete Report'),
-        content: Text('Remove "${report['name']}" from your reports?'),
+        backgroundColor: t.card,
+        title: Text('Delete Report', style: TextStyle(color: t.text)),
+        content: Text(
+          'Remove "${report.name}" from your reports?',
+          style: TextStyle(color: t.muted),
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: () => Navigator.pop(context, false),
             child: const Text('Cancel'),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppTheme.danger),
-            onPressed: () {
-              Navigator.pop(context);
-              setState(() => allReports.remove(report));
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: Text('"${report['name']}" deleted.'),
-                  backgroundColor: AppTheme.danger,
-                ),
-              );
-            },
+            onPressed: () => Navigator.pop(context, true),
             child: const Text('Delete'),
           ),
         ],
       ),
     );
+    if (confirm != true) return;
+    try {
+      await ReportService.delete(report.reportId!);
+      await _loadReports();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('"${report.name}" deleted.'),
+            backgroundColor: AppTheme.danger,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: $e'),
+            backgroundColor: AppTheme.danger,
+          ),
+        );
+      }
+    }
   }
 
-  void _onGenerateCertificate() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Certificate "$_certAwardType" generated for $_certRecipient.',
-        ),
-        backgroundColor: AppTheme.accent,
-      ),
-    );
+  Future<void> _onGenerateCertificate() async {
+    if (_certRecipientId == null) return;
+    final uid = AuthService.currentUserId;
+    if (uid == null) return;
+    try {
+      await CertificateService.create(
+        recipientId: _certRecipientId!,
+        awardType: _certAwardType,
+        issuedBy: uid,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Certificate "$_certAwardType" issued successfully!'),
+            backgroundColor: AppTheme.accent,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Error: $e'),
+            backgroundColor: AppTheme.danger,
+          ),
+        );
+      }
+    }
   }
 
   String _todayLabel() {
@@ -235,9 +290,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
     return '${months[now.month - 1]} ${now.day}, ${now.year}';
   }
 
+  // ── Build ─────────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
-    final t = TC.of(context);
     return AppLayout(
       title: 'Reports',
       role: widget.role,
@@ -292,13 +348,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final t = TC.of(context);
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: t.card,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8),
-        ],
-      ),
+      decoration: _cardDec(t),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -314,106 +364,59 @@ class _ReportsScreenState extends State<ReportsScreen> {
           Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Report Type',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: t.text,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedReportType,
-                      dropdownColor: t.card,
-                      style: TextStyle(fontSize: 13, color: t.text),
-                      decoration: InputDecoration(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(color: t.div),
-                        ),
-                      ),
-                      items: reportTypes
-                          .map(
-                            (v) => DropdownMenuItem(
-                              value: v,
-                              child: Text(
-                                v,
-                                style: TextStyle(fontSize: 13, color: t.text),
-                              ),
+                child: _labeledField(
+                  context,
+                  'Report Type',
+                  DropdownButtonFormField<String>(
+                    value: selectedReportType,
+                    dropdownColor: t.card,
+                    style: TextStyle(fontSize: 13, color: t.text),
+                    decoration: _inputDec(t),
+                    items: reportTypes
+                        .map(
+                          (v) => DropdownMenuItem(
+                            value: v,
+                            child: Text(
+                              v,
+                              style: TextStyle(fontSize: 13, color: t.text),
                             ),
-                          )
-                          .toList(),
-                      onChanged: (v) => setState(() => selectedReportType = v!),
-                    ),
-                  ],
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) => setState(() => selectedReportType = v!),
+                  ),
                 ),
               ),
               const SizedBox(width: 16),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Date Range',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: t.text,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedDateRange,
-                      dropdownColor: t.card,
-                      style: TextStyle(fontSize: 13, color: t.text),
-                      decoration: InputDecoration(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(color: t.div),
-                        ),
-                      ),
-                      items:
-                          [
-                                'Last 30 Days',
-                                'Last 3 Months',
-                                'Last 6 Months',
-                                'This Year',
-                                'Custom Range',
-                              ]
-                              .map(
-                                (v) => DropdownMenuItem(
-                                  value: v,
-                                  child: Text(
-                                    v,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: t.text,
-                                    ),
-                                  ),
+                child: _labeledField(
+                  context,
+                  'Date Range',
+                  DropdownButtonFormField<String>(
+                    value: selectedDateRange,
+                    dropdownColor: t.card,
+                    style: TextStyle(fontSize: 13, color: t.text),
+                    decoration: _inputDec(t),
+                    items:
+                        [
+                              'Last 30 Days',
+                              'Last 3 Months',
+                              'Last 6 Months',
+                              'This Year',
+                              'Custom Range',
+                            ]
+                            .map(
+                              (v) => DropdownMenuItem(
+                                value: v,
+                                child: Text(
+                                  v,
+                                  style: TextStyle(fontSize: 13, color: t.text),
                                 ),
-                              )
-                              .toList(),
-                      onChanged: (v) => setState(() => selectedDateRange = v!),
-                    ),
-                  ],
+                              ),
+                            )
+                            .toList(),
+                    onChanged: (v) => setState(() => selectedDateRange = v!),
+                  ),
                 ),
               ),
             ],
@@ -496,10 +499,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
   Widget _buildPreviewCard(BuildContext context) {
     final t = TC.of(context);
     final scopeLabel = widget.role == 'admin'
-        ? 'Selected Departments: Computer Science, Engineering'
+        ? 'Institute-wide'
         : widget.role == 'faculty'
-        ? 'Department: Engineering'
-        : 'Submitted By: Alex P.';
+        ? 'Your Department'
+        : 'Your Submissions';
     final metrics = <String>[];
     if (growthRate) metrics.add('Growth Rate %');
     if (kpiSummary) metrics.add('KPI Summary');
@@ -508,13 +511,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: t.card,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8),
-        ],
-      ),
+      decoration: _cardDec(t),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -595,11 +592,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Text(
-                          'Report ID: #IEP-2024-0082',
+                          'Generated: ${_todayLabel()}',
                           style: TextStyle(fontSize: 11, color: t.muted),
                         ),
                         Text(
-                          'Generated: ${_todayLabel()}',
+                          'Scope: $scopeLabel',
                           style: TextStyle(fontSize: 11, color: t.muted),
                         ),
                       ],
@@ -614,10 +611,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     fontWeight: FontWeight.bold,
                     color: t.text,
                   ),
-                ),
-                Text(
-                  scopeLabel,
-                  style: TextStyle(fontSize: 12, color: t.muted),
                 ),
                 const SizedBox(height: 4),
                 Container(
@@ -637,29 +630,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       fontWeight: FontWeight.w500,
                     ),
                   ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    _PreviewStat(
-                      label: 'TOTAL PROJECTS',
-                      value: widget.role == 'student' ? '6' : '142',
-                      sub: '↑ 12% vs LY',
-                    ),
-                    if (widget.role != 'student')
-                      _PreviewStat(
-                        label: 'FUNDING SECURED',
-                        value: widget.role == 'faculty' ? '\$340K' : '\$2.4M',
-                        sub: '↑ 8.4% vs LY',
-                      ),
-                    _PreviewStat(
-                      label: widget.role == 'student'
-                          ? 'APPROVED'
-                          : 'PATENT FILINGS',
-                      value: widget.role == 'student' ? '4' : '24',
-                      sub: 'Steady',
-                    ),
-                  ],
                 ),
                 if (metrics.isNotEmpty) ...[
                   const SizedBox(height: 12),
@@ -698,7 +668,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   ),
                   child: Center(
                     child: Text(
-                      'Chart preview',
+                      'Chart available after data integration',
                       style: TextStyle(color: t.muted, fontSize: 12),
                     ),
                   ),
@@ -713,7 +683,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   Widget _buildRecentReports(BuildContext context) {
     final t = TC.of(context);
-    final reports = visibleReports;
+    final reports = _visibleReports;
+
     return Container(
       decoration: BoxDecoration(
         color: t.card,
@@ -737,242 +708,212 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     color: t.text,
                   ),
                 ),
-                SizedBox(
-                  width: 200,
-                  child: TextField(
-                    controller: _reportSearchController,
-                    style: TextStyle(fontSize: 13, color: t.text),
-                    onChanged: (v) => setState(() => _reportSearch = v),
-                    decoration: InputDecoration(
-                      hintText: 'Search reports...',
-                      hintStyle: TextStyle(fontSize: 12, color: t.muted),
-                      prefixIcon: Icon(Icons.search, size: 16, color: t.muted),
-                      suffixIcon: _reportSearch.isNotEmpty
-                          ? IconButton(
-                              icon: Icon(Icons.clear, size: 14, color: t.muted),
-                              onPressed: () {
-                                _reportSearchController.clear();
-                                setState(() => _reportSearch = '');
-                              },
-                            )
-                          : null,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: t.div),
+                Row(
+                  children: [
+                    SizedBox(
+                      width: 200,
+                      child: TextField(
+                        controller: _reportSearchController,
+                        style: TextStyle(fontSize: 13, color: t.text),
+                        onChanged: (v) => setState(() => _reportSearch = v),
+                        decoration: InputDecoration(
+                          hintText: 'Search reports...',
+                          hintStyle: TextStyle(fontSize: 12, color: t.muted),
+                          prefixIcon: Icon(
+                            Icons.search,
+                            size: 16,
+                            color: t.muted,
+                          ),
+                          suffixIcon: _reportSearch.isNotEmpty
+                              ? IconButton(
+                                  icon: Icon(
+                                    Icons.clear,
+                                    size: 14,
+                                    color: t.muted,
+                                  ),
+                                  onPressed: () {
+                                    _reportSearchController.clear();
+                                    setState(() => _reportSearch = '');
+                                  },
+                                )
+                              : null,
+                          contentPadding: const EdgeInsets.symmetric(
+                            vertical: 8,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(color: t.div),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      icon: Icon(Icons.refresh, size: 18, color: t.muted),
+                      onPressed: _loadReports,
+                      tooltip: 'Refresh',
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
           Divider(height: 1, color: t.div),
+          // Table header
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
             color: t.bg,
             child: Row(
               children: [
-                Expanded(
-                  flex: 3,
-                  child: Text(
-                    'REPORT NAME',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  flex: 2,
-                  child: Text(
-                    'GENERATED BY',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    'DATE',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    'FORMAT',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    'STATUS',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
-                SizedBox(
-                  width: 80,
-                  child: Text(
-                    'ACTIONS',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: t.muted,
-                    ),
-                  ),
-                ),
+                Expanded(flex: 3, child: _hdr('REPORT NAME', t)),
+                Expanded(flex: 1, child: _hdr('TYPE', t)),
+                Expanded(child: _hdr('DATE', t)),
+                Expanded(child: _hdr('FORMAT', t)),
+                Expanded(child: _hdr('STATUS', t)),
+                SizedBox(width: 80, child: _hdr('ACTIONS', t)),
               ],
             ),
           ),
           Divider(height: 1, color: t.div),
-          if (reports.isEmpty)
+          if (_loadingReports)
+            Padding(
+              padding: const EdgeInsets.all(32),
+              child: Center(child: CircularProgressIndicator(color: t.primary)),
+            )
+          else if (reports.isEmpty)
             Padding(
               padding: const EdgeInsets.all(32),
               child: Center(
                 child: Text(
-                  'No reports found.',
+                  _reportSearch.isEmpty
+                      ? 'No reports yet. Generate your first report above.'
+                      : 'No reports match "$_reportSearch".',
                   style: TextStyle(color: t.muted, fontSize: 13),
                 ),
               ),
             )
           else
-            ...reports.map((r) {
-              final isReady = r['status'] == 'Ready';
-              return Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 14,
+            ...reports.map((r) => _buildReportRow(context, r)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReportRow(BuildContext context, Report r) {
+    final t = TC.of(context);
+    final isReady = r.status == 'Ready';
+    final myUuid = AuthService.currentUserId;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: t.div, width: 0.5)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            flex: 3,
+            child: Text(
+              r.name ?? r.reportType ?? 'Report',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: t.text,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              r.reportType ?? '',
+              style: TextStyle(fontSize: 12, color: t.muted),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              r.createdAt != null
+                  ? '${r.createdAt!.day}/${r.createdAt!.month}/${r.createdAt!.year}'
+                  : '',
+              style: TextStyle(fontSize: 12, color: t.muted),
+            ),
+          ),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: r.format == 'PDF'
+                    ? AppTheme.danger.withOpacity(0.1)
+                    : AppTheme.accent.withOpacity(0.1),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                r.format,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: r.format == 'PDF' ? AppTheme.danger : AppTheme.accent,
+                  fontWeight: FontWeight.w600,
                 ),
-                decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: t.div, width: 0.5)),
+              ),
+            ),
+          ),
+          Expanded(
+            child: Row(
+              children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: isReady ? AppTheme.accent : AppTheme.warning,
+                    shape: BoxShape.circle,
+                  ),
                 ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      flex: 3,
-                      child: Text(
-                        r['name']!,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: t.text,
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      flex: 2,
-                      child: Text(
-                        r['by']!,
-                        style: TextStyle(fontSize: 13, color: t.muted),
-                      ),
-                    ),
-                    Expanded(
-                      child: Text(
-                        r['date']!,
-                        style: TextStyle(fontSize: 12, color: t.muted),
-                      ),
-                    ),
-                    Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 3,
-                        ),
-                        decoration: BoxDecoration(
-                          color: r['format'] == 'PDF'
-                              ? AppTheme.danger.withOpacity(0.1)
-                              : AppTheme.accent.withOpacity(0.1),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          r['format']!,
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: r['format'] == 'PDF'
-                                ? AppTheme.danger
-                                : AppTheme.accent,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Expanded(
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 6,
-                            height: 6,
-                            decoration: BoxDecoration(
-                              color: isReady
-                                  ? AppTheme.accent
-                                  : AppTheme.warning,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            r['status']!,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: isReady
-                                  ? AppTheme.accent
-                                  : AppTheme.warning,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SizedBox(
-                      width: 80,
-                      child: Row(
-                        children: [
-                          IconButton(
-                            icon: Icon(
-                              Icons.download,
-                              size: 16,
-                              color: isReady ? t.primary : t.muted,
-                            ),
-                            onPressed: isReady
-                                ? () => _onDownloadReport(r)
-                                : null,
-                            tooltip: isReady ? 'Download' : 'Not ready',
-                          ),
-                          if (widget.role == 'admin' ||
-                              r['owner'] == widget.role)
-                            IconButton(
-                              icon: const Icon(
-                                Icons.delete_outline,
-                                size: 16,
-                                color: AppTheme.danger,
-                              ),
-                              onPressed: () => _onDeleteReport(r),
-                              tooltip: 'Delete',
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
+                const SizedBox(width: 4),
+                Text(
+                  r.status,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: isReady ? AppTheme.accent : AppTheme.warning,
+                  ),
                 ),
-              );
-            }),
+              ],
+            ),
+          ),
+          SizedBox(
+            width: 80,
+            child: Row(
+              children: [
+                IconButton(
+                  icon: Icon(
+                    Icons.download,
+                    size: 16,
+                    color: isReady ? t.primary : t.muted,
+                  ),
+                  onPressed: isReady
+                      ? () => ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'File download requires storage setup',
+                            ),
+                          ),
+                        )
+                      : null,
+                  tooltip: isReady ? 'Download' : 'Not ready',
+                ),
+                if (widget.role == 'admin' || r.generatedByUuid == myUuid)
+                  IconButton(
+                    icon: const Icon(
+                      Icons.delete_outline,
+                      size: 16,
+                      color: AppTheme.danger,
+                    ),
+                    onPressed: () => _onDeleteReport(r),
+                    tooltip: 'Delete',
+                  ),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -982,13 +923,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final t = TC.of(context);
     return Container(
       padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: t.card,
-        borderRadius: BorderRadius.circular(12),
-        boxShadow: [
-          BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8),
-        ],
-      ),
+      decoration: _cardDec(t),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1013,121 +948,74 @@ class _ReportsScreenState extends State<ReportsScreen> {
           const SizedBox(height: 16),
           Row(
             children: [
+              // Recipient dropdown — populated from real profiles
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Select User / Recipient',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: t.text,
-                      ),
+                child: _labeledField(
+                  context,
+                  'Select User / Recipient',
+                  DropdownButtonFormField<String>(
+                    value: _certRecipientId,
+                    dropdownColor: t.card,
+                    style: TextStyle(fontSize: 13, color: t.text),
+                    decoration: _inputDec(t),
+                    items: _allProfiles
+                        .map(
+                          (p) => DropdownMenuItem(
+                            value: p.id,
+                            child: Text(
+                              '${p.fullName ?? 'Unknown'} (${p.role ?? ''})',
+                              style: TextStyle(fontSize: 13, color: t.text),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) => setState(() => _certRecipientId = v),
+                    hint: Text(
+                      'Select recipient',
+                      style: TextStyle(color: t.muted),
                     ),
-                    const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
-                      initialValue: _certRecipient,
-                      dropdownColor: t.card,
-                      style: TextStyle(fontSize: 13, color: t.text),
-                      decoration: InputDecoration(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(color: t.div),
-                        ),
-                      ),
-                      items:
-                          [
-                                'Alex Rivera (Student - CS)',
-                                'Dr. Sarah Miller (Faculty)',
-                                'John Doe (Student - Eng)',
-                              ]
-                              .map(
-                                (v) => DropdownMenuItem(
-                                  value: v,
-                                  child: Text(
-                                    v,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: t.text,
-                                    ),
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                      onChanged: (v) => setState(() => _certRecipient = v!),
-                    ),
-                  ],
+                  ),
                 ),
               ),
               const SizedBox(width: 16),
+              // Award type
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Award Type',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: t.text,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    DropdownButtonFormField<String>(
-                      initialValue: _certAwardType,
-                      dropdownColor: t.card,
-                      style: TextStyle(fontSize: 13, color: t.text),
-                      decoration: InputDecoration(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(8),
-                          borderSide: BorderSide(color: t.div),
-                        ),
-                      ),
-                      items:
-                          [
-                                'Innovation Excellence Award',
-                                'Top Researcher Award',
-                                'Best Patent Award',
-                                'Grant Achievement Award',
-                              ]
-                              .map(
-                                (v) => DropdownMenuItem(
-                                  value: v,
-                                  child: Text(
-                                    v,
-                                    style: TextStyle(
-                                      fontSize: 13,
-                                      color: t.text,
-                                    ),
-                                  ),
+                child: _labeledField(
+                  context,
+                  'Award Type',
+                  DropdownButtonFormField<String>(
+                    value: _certAwardType,
+                    dropdownColor: t.card,
+                    style: TextStyle(fontSize: 13, color: t.text),
+                    decoration: _inputDec(t),
+                    items:
+                        [
+                              'Innovation Excellence Award',
+                              'Top Researcher Award',
+                              'Best Patent Award',
+                              'Grant Achievement Award',
+                            ]
+                            .map(
+                              (v) => DropdownMenuItem(
+                                value: v,
+                                child: Text(
+                                  v,
+                                  style: TextStyle(fontSize: 13, color: t.text),
                                 ),
-                              )
-                              .toList(),
-                      onChanged: (v) => setState(() => _certAwardType = v!),
-                    ),
-                  ],
+                              ),
+                            )
+                            .toList(),
+                    onChanged: (v) => setState(() => _certAwardType = v!),
+                  ),
                 ),
               ),
               const SizedBox(width: 16),
               Padding(
                 padding: const EdgeInsets.only(top: 22),
                 child: ElevatedButton.icon(
-                  onPressed: _onGenerateCertificate,
+                  onPressed: _certRecipientId != null
+                      ? _onGenerateCertificate
+                      : null,
                   icon: const Icon(Icons.workspace_premium_outlined, size: 14),
                   label: const Text('Generate Certificate'),
                 ),
@@ -1138,7 +1026,52 @@ class _ReportsScreenState extends State<ReportsScreen> {
       ),
     );
   }
+
+  // ── Helpers ───────────────────────────────────────────────────────────────
+
+  Widget _labeledField(BuildContext context, String label, Widget field) {
+    final t = TC.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            color: t.text,
+          ),
+        ),
+        const SizedBox(height: 6),
+        field,
+      ],
+    );
+  }
+
+  InputDecoration _inputDec(TC t) => InputDecoration(
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(8),
+      borderSide: BorderSide(color: t.div),
+    ),
+  );
+
+  BoxDecoration _cardDec(TC t) => BoxDecoration(
+    color: t.card,
+    borderRadius: BorderRadius.circular(12),
+    boxShadow: [
+      BoxShadow(color: Colors.black.withOpacity(0.15), blurRadius: 8),
+    ],
+  );
+
+  Widget _hdr(String label, TC t) => Text(
+    label,
+    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: t.muted),
+  );
 }
+
+// ── Helper widgets ────────────────────────────────────────────────────────────
 
 class _CheckboxTile extends StatelessWidget {
   final String label;
@@ -1159,49 +1092,6 @@ class _CheckboxTile extends StatelessWidget {
         Checkbox(value: value, onChanged: onChanged),
         Text(label, style: TextStyle(fontSize: 13, color: t.text)),
       ],
-    );
-  }
-}
-
-class _PreviewStat extends StatelessWidget {
-  final String label;
-  final String value;
-  final String sub;
-  const _PreviewStat({
-    required this.label,
-    required this.value,
-    required this.sub,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = TC.of(context);
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 10,
-              color: t.muted,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              color: t.text,
-            ),
-          ),
-          const Text(
-            '',
-            style: TextStyle(fontSize: 11, color: AppTheme.accent),
-          ),
-        ],
-      ),
     );
   }
 }

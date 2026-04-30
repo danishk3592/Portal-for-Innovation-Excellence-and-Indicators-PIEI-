@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
+import '../../app.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/innovation_service.dart';
 import '../../widgets/common/app_layout.dart';
 
 class InnovationDetailScreen extends StatefulWidget {
   final String role;
   final Map<String, String> submission;
+  final int? innovationId; // real DB id passed from innovations_screen
   const InnovationDetailScreen({
     super.key,
     required this.role,
     required this.submission,
+    this.innovationId,
   });
 
   @override
@@ -17,32 +22,184 @@ class InnovationDetailScreen extends StatefulWidget {
 
 class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
   final _commentController = TextEditingController();
+  bool _postingComment = false;
+  bool _actionLoading = false;
 
-  final List<Map<String, String>> _comments = [
-    {
-      'author': 'Sarah Miller',
-      'role': 'Faculty',
-      'time': '2h ago',
-      'text':
-          'Excellent progress on the prototype. Have you considered stress testing the battery management system under high heat conditions?',
-    },
-    {
-      'author': 'David Chen',
-      'role': 'Student Lead',
-      'time': '1h ago',
-      'text':
-          'Thanks for the feedback! We have a thermal chamber test scheduled for next week.',
-    },
-  ];
+  // Reviews loaded from DB
+  List<Map<String, dynamic>> _reviews = [];
+  bool _reviewsLoading = true;
+
+  // Current status — can change after approve/reject
+  late String _currentStatus;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentStatus = widget.submission['status'] ?? 'Pending';
+    _loadReviews();
+  }
+
+  @override
+  void dispose() {
+    _commentController.dispose();
+    super.dispose();
+  }
+
+  // ── Data ──────────────────────────────────────────────────────────────────
+
+  Future<void> _loadReviews() async {
+    final id = widget.innovationId;
+    if (id == null) {
+      setState(() => _reviewsLoading = false);
+      return;
+    }
+    try {
+      final data = await InnovationService.fetchReviews(id);
+      setState(() {
+        _reviews = data;
+        _reviewsLoading = false;
+      });
+    } catch (_) {
+      setState(() => _reviewsLoading = false);
+    }
+  }
+
+  // ── Actions ───────────────────────────────────────────────────────────────
+
+  Future<void> _postComment() async {
+    final text = _commentController.text.trim();
+    if (text.isEmpty) return;
+
+    final id = widget.innovationId;
+    final uid = AuthService.currentUserId;
+
+    setState(() => _postingComment = true);
+    try {
+      if (id != null && uid != null) {
+        await InnovationService.addReview(
+          innovationId: id,
+          reviewerUuid: uid,
+          feedback: text,
+        );
+        await _loadReviews(); // reload from DB
+      } else {
+        // fallback: add locally if no DB connection
+        setState(() {
+          _reviews.add({
+            'feedback': text,
+            'reviewed_at': DateTime.now().toIso8601String(),
+            'profiles': {'full_name': widget.role, 'role': widget.role},
+          });
+        });
+      }
+      _commentController.clear();
+    } catch (e) {
+      _snack('Failed to post comment: $e');
+    } finally {
+      setState(() => _postingComment = false);
+    }
+  }
+
+  Future<void> _performAction(String action) async {
+    final id = widget.innovationId;
+    if (id == null) {
+      _snack('Cannot update — no innovation ID available');
+      return;
+    }
+
+    final uid = AuthService.currentUserId;
+    final newStatus = action == 'Approve'
+        ? 'approved'
+        : action == 'Reject'
+        ? 'rejected'
+        : 'pending'; // Request Changes → back to pending
+
+    setState(() => _actionLoading = true);
+    try {
+      await InnovationService.updateStatus(
+        innovationId: id,
+        status: newStatus,
+        reviewerUuid: uid,
+      );
+      setState(
+        () => _currentStatus =
+            newStatus[0].toUpperCase() + newStatus.substring(1),
+      );
+      _snack(
+        'Innovation $action${action.endsWith('e') ? 'd' : 'ed'} successfully',
+      );
+    } catch (e) {
+      _snack('Failed: $e');
+    } finally {
+      setState(() => _actionLoading = false);
+    }
+  }
+
+  void _showConfirmDialog(BuildContext context, String action) {
+    final t = TC.of(context);
+    showDialog(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: t.card,
+        title: Text('$action Submission'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Are you sure you want to $action this innovation?'),
+            if (action == 'Reject' || action == 'Request Changes') ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _commentController,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  hintText: 'Add a note (optional)...',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: action == 'Approve'
+                  ? AppTheme.accent
+                  : AppTheme.danger,
+            ),
+            onPressed: _actionLoading
+                ? null
+                : () {
+                    Navigator.pop(context);
+                    _performAction(action);
+                  },
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _snack(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     final t = TC.of(context);
     final s = widget.submission;
-    final status = s['status'] ?? 'Pending';
-    final statusColor = status == 'Approved'
+    final statusColor = _currentStatus == 'Approved'
         ? AppTheme.accent
-        : status == 'Pending'
+        : _currentStatus == 'Pending'
         ? AppTheme.warning
         : AppTheme.danger;
 
@@ -52,7 +209,7 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Left — main content
+          // ── Left — main content ───────────────────────────────────────────
           Expanded(
             flex: 2,
             child: Column(
@@ -79,13 +236,14 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                         runSpacing: 8,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          _StatusPill(label: status, color: statusColor),
-                          const SizedBox(width: 8),
+                          _StatusPill(
+                            label: _currentStatus,
+                            color: statusColor,
+                          ),
                           _StatusPill(
                             label: s['type'] ?? 'Research',
                             color: AppTheme.secondary,
                           ),
-                          const SizedBox(width: 8),
                           _StatusPill(
                             label: s['department'] ?? 'Engineering',
                             color: AppTheme.accent,
@@ -93,17 +251,22 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                           if (widget.role == 'admin' ||
                               widget.role == 'faculty') ...[
                             OutlinedButton.icon(
-                              onPressed: () {},
+                              onPressed: _actionLoading
+                                  ? null
+                                  : () => _showConfirmDialog(
+                                      context,
+                                      'Request Changes',
+                                    ),
                               icon: const Icon(Icons.edit_outlined, size: 14),
                               label: const Text(
                                 'Request Changes',
                                 style: TextStyle(fontSize: 12),
                               ),
                             ),
-                            const SizedBox(width: 8),
                             OutlinedButton.icon(
-                              onPressed: () =>
-                                  _showConfirmDialog(context, 'Reject'),
+                              onPressed: _actionLoading
+                                  ? null
+                                  : () => _showConfirmDialog(context, 'Reject'),
                               icon: const Icon(
                                 Icons.cancel_outlined,
                                 size: 14,
@@ -120,14 +283,24 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                                 side: const BorderSide(color: AppTheme.danger),
                               ),
                             ),
-                            const SizedBox(width: 8),
                             ElevatedButton.icon(
-                              onPressed: () =>
-                                  _showConfirmDialog(context, 'Approve'),
-                              icon: const Icon(
-                                Icons.check_circle_outline,
-                                size: 14,
-                              ),
+                              onPressed: _actionLoading
+                                  ? null
+                                  : () =>
+                                        _showConfirmDialog(context, 'Approve'),
+                              icon: _actionLoading
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Colors.white,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.check_circle_outline,
+                                      size: 14,
+                                    ),
                               label: const Text(
                                 'Approve',
                                 style: TextStyle(fontSize: 12),
@@ -161,16 +334,7 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'This project proposes a novel approach to decentralized energy distribution using nano-grid technology. By leveraging advanced solar photovoltaic cells combined with a proprietary AI-driven load balancing algorithm, we aim to provide sustainable and reliable power to off-grid communities.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.7,
-                          color: t.text,
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'The core innovation lies in the "swarm intelligence" of the grid nodes, allowing them to dynamically reroute power based on consumption patterns. Initial simulations show a 40% increase in efficiency compared to traditional micro-grids.',
+                        s['description'] ?? 'No description provided.',
                         style: TextStyle(
                           fontSize: 13,
                           height: 1.7,
@@ -180,42 +344,14 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                       const SizedBox(height: 16),
                       Row(
                         children: [
-                          _MetaItem(
-                            label: 'TYPE',
-                            value: s['type'] ?? 'Research',
-                          ),
+                          _MetaItem(label: 'TYPE', value: s['type'] ?? '-'),
                           _MetaItem(
                             label: 'BUDGET',
-                            value: s['funding'] ?? '\$25,000',
+                            value: s['funding'] ?? '-',
                           ),
                           _MetaItem(label: 'DATE', value: s['date'] ?? '-'),
-                          _MetaItem(label: 'STATUS', value: status),
+                          _MetaItem(label: 'STATUS', value: _currentStatus),
                         ],
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        children:
-                            [
-                                  '#SolarEnergy',
-                                  '#AI',
-                                  '#SustainableTech',
-                                  '#SmartGrid',
-                                ]
-                                .map(
-                                  (tag) => Chip(
-                                    label: Text(
-                                      tag,
-                                      style: const TextStyle(fontSize: 11),
-                                    ),
-                                    backgroundColor: AppTheme.primary
-                                        .withOpacity(0.08),
-                                    labelStyle: TextStyle(
-                                      color: AppTheme.primary,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
                       ),
                     ],
                   ),
@@ -226,38 +362,38 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                 _SectionCard(
                   title: 'Supporting Documents',
                   icon: Icons.folder_outlined,
-                  child: Row(
-                    children: [
-                      _DocumentTile(
-                        name: 'Project_Proposal_v2.pdf',
-                        size: '2.4 MB',
-                        daysAgo: 2,
-                      ),
-                      const SizedBox(width: 12),
-                      _DocumentTile(
-                        name: 'Technical_Specs_Sheet.pdf',
-                        size: '850 KB',
-                        daysAgo: 3,
-                      ),
-                      const SizedBox(width: 12),
-                      _DocumentTile(
-                        name: 'Simulation_Data.xlsx',
-                        size: '4.2 MB',
-                        daysAgo: 7,
-                      ),
-                    ],
+                  child: Text(
+                    'Document uploads will be available once storage is connected.',
+                    style: TextStyle(fontSize: 12, color: t.muted),
                   ),
                 ),
                 const SizedBox(height: 16),
 
-                // Review & feedback card
+                // Review & Feedback card
                 _SectionCard(
                   title: 'Review & Feedback',
                   icon: Icons.chat_outlined,
                   child: Column(
                     children: [
-                      ..._comments.map((c) => _CommentTile(comment: c)),
+                      // Reviews from DB
+                      if (_reviewsLoading)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 16),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      else if (_reviews.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            'No comments yet.',
+                            style: TextStyle(color: t.muted, fontSize: 13),
+                          ),
+                        )
+                      else
+                        ..._reviews.map((r) => _CommentTile(review: r)),
+
                       const SizedBox(height: 12),
+                      // Post comment row
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -292,20 +428,17 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                       Align(
                         alignment: Alignment.centerRight,
                         child: ElevatedButton(
-                          onPressed: () {
-                            if (_commentController.text.isNotEmpty) {
-                              setState(() {
-                                _comments.add({
-                                  'author': widget.role,
-                                  'role': widget.role,
-                                  'time': 'Just now',
-                                  'text': _commentController.text,
-                                });
-                                _commentController.clear();
-                              });
-                            }
-                          },
-                          child: const Text('Post Comment'),
+                          onPressed: _postingComment ? null : _postComment,
+                          child: _postingComment
+                              ? const SizedBox(
+                                  width: 14,
+                                  height: 14,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : const Text('Post Comment'),
                         ),
                       ),
                     ],
@@ -316,32 +449,11 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
           ),
           const SizedBox(width: 16),
 
-          // Right — sidebar
+          // ── Right — sidebar ───────────────────────────────────────────────
           SizedBox(
             width: 260,
             child: Column(
               children: [
-                _SectionCard(
-                  title: 'Contributors',
-                  icon: Icons.people_outline,
-                  child: Column(
-                    children: [
-                      _ContributorTile(
-                        name: 'David Chen',
-                        role: 'Lead Researcher',
-                      ),
-                      _ContributorTile(
-                        name: 'Emily White',
-                        role: 'Student Assistant',
-                      ),
-                      _ContributorTile(
-                        name: 'Dr. Alan Grant',
-                        role: 'Faculty Advisor',
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
                 _SectionCard(
                   title: 'Activity Timeline',
                   icon: Icons.timeline_outlined,
@@ -355,18 +467,17 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                       _TimelineItem(
                         label: 'Verification Complete',
                         sub: 'Initial document check passed',
-                        time: 'Oct 24',
+                        time: 'Recently',
                       ),
                       _TimelineItem(
                         label: 'Submission Created',
-                        sub: 'Submitted by David Chen',
-                        time: 'Oct 22',
+                        sub: 'Submitted by author',
+                        time: s['date'] ?? '-',
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 16),
-                // Impact score — always primary gradient, no theme swap needed
                 Container(
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
@@ -425,66 +536,32 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
       ),
     );
   }
-
-  void _showConfirmDialog(BuildContext context, String action) {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: Text('$action Submission'),
-        content: Text('Are you sure you want to $action this innovation?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(context),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: action == 'Approve'
-                  ? AppTheme.accent
-                  : AppTheme.danger,
-            ),
-            child: Text(action),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
-// ── Supporting widgets ──────────────────────────────────────────────────────
+// ── Supporting widgets ────────────────────────────────────────────────────────
 
 class _StatusPill extends StatelessWidget {
   final String label;
   final Color color;
   const _StatusPill({required this.label, required this.color});
-
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          color: color,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+    decoration: BoxDecoration(
+      color: color.withOpacity(0.1),
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(color: color.withOpacity(0.3)),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(fontSize: 11, color: color, fontWeight: FontWeight.w500),
+    ),
+  );
 }
 
 class _MetaItem extends StatelessWidget {
-  final String label;
-  final String value;
+  final String label, value;
   const _MetaItem({required this.label, required this.value});
-
   @override
   Widget build(BuildContext context) {
     final t = TC.of(context);
@@ -524,7 +601,6 @@ class _SectionCard extends StatelessWidget {
     required this.icon,
     required this.child,
   });
-
   @override
   Widget build(BuildContext context) {
     final t = TC.of(context);
@@ -563,53 +639,19 @@ class _SectionCard extends StatelessWidget {
   }
 }
 
-class _DocumentTile extends StatelessWidget {
-  final String name;
-  final String size;
-  final int daysAgo;
-  const _DocumentTile({
-    required this.name,
-    required this.size,
-    required this.daysAgo,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = TC.of(context);
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          border: Border.all(color: t.div),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.insert_drive_file_outlined, color: t.primary, size: 24),
-            const SizedBox(height: 8),
-            Text(
-              name,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-            ),
-            Text(
-              '$size • Uploaded $daysAgo days ago',
-              style: TextStyle(fontSize: 10, color: t.muted),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _CommentTile extends StatelessWidget {
-  final Map<String, String> comment;
-  const _CommentTile({required this.comment});
-
+  final Map<String, dynamic> review;
+  const _CommentTile({required this.review});
   @override
   Widget build(BuildContext context) {
     final t = TC.of(context);
+    final profile = review['profiles'] as Map<String, dynamic>?;
+    final name = profile?['full_name'] as String? ?? 'User';
+    final role = profile?['role'] as String? ?? '';
+    final text = review['feedback'] as String? ?? '';
+    final rawTime = review['reviewed_at'] as String?;
+    final time = rawTime != null ? rawTime.substring(0, 10) : '';
+
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
       child: Row(
@@ -619,7 +661,7 @@ class _CommentTile extends StatelessWidget {
             radius: 16,
             backgroundColor: t.primary.withOpacity(0.2),
             child: Text(
-              comment['author']![0],
+              name[0],
               style: TextStyle(color: t.primary, fontSize: 12),
             ),
           ),
@@ -631,7 +673,7 @@ class _CommentTile extends StatelessWidget {
                 Row(
                   children: [
                     Text(
-                      comment['author']!,
+                      name,
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
                         fontSize: 13,
@@ -649,37 +691,18 @@ class _CommentTile extends StatelessWidget {
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
-                        comment['role']!,
+                        role,
                         style: TextStyle(fontSize: 10, color: t.primary),
                       ),
                     ),
                     const Spacer(),
-                    Text(
-                      comment['time']!,
-                      style: TextStyle(fontSize: 11, color: t.muted),
-                    ),
+                    Text(time, style: TextStyle(fontSize: 11, color: t.muted)),
                   ],
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  comment['text']!,
+                  text,
                   style: TextStyle(fontSize: 13, height: 1.5, color: t.text),
-                ),
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    TextButton(
-                      onPressed: () {},
-                      child: const Text(
-                        'Reply',
-                        style: TextStyle(fontSize: 11),
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () {},
-                      child: const Text('Like', style: TextStyle(fontSize: 11)),
-                    ),
-                  ],
                 ),
               ],
             ),
@@ -690,57 +713,13 @@ class _CommentTile extends StatelessWidget {
   }
 }
 
-class _ContributorTile extends StatelessWidget {
-  final String name;
-  final String role;
-  const _ContributorTile({required this.name, required this.role});
-
-  @override
-  Widget build(BuildContext context) {
-    final t = TC.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 16,
-            backgroundColor: AppTheme.secondary.withOpacity(0.2),
-            child: Text(
-              name[0],
-              style: TextStyle(color: AppTheme.secondary, fontSize: 12),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                name,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w500,
-                  color: t.text,
-                ),
-              ),
-              Text(role, style: TextStyle(fontSize: 11, color: t.muted)),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _TimelineItem extends StatelessWidget {
-  final String label;
-  final String sub;
-  final String time;
+  final String label, sub, time;
   const _TimelineItem({
     required this.label,
     required this.sub,
     required this.time,
   });
-
   @override
   Widget build(BuildContext context) {
     final t = TC.of(context);

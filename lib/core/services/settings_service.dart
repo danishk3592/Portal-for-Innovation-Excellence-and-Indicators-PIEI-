@@ -40,10 +40,16 @@ class SettingsService {
   static Future<void> updateIndicator({
     required int indicatorId,
     required double weight,
+    String? category,
+    bool? isActive,
   }) async {
     await sb
         .from('indicators')
-        .update({'weight': weight})
+        .update({
+          'weight': weight,
+          if (category != null) 'category': category,
+          if (isActive != null) 'is_active': isActive,
+        })
         .eq('indicator_id', indicatorId);
   }
 }
