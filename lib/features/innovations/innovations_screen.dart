@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../app.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/models/models.dart';
+import '../../core/services/auth_service.dart';
+import '../../core/services/innovation_service.dart';
 import '../../widgets/common/app_layout.dart';
 
 class InnovationsScreen extends StatefulWidget {
@@ -12,159 +16,71 @@ class InnovationsScreen extends StatefulWidget {
 }
 
 class _InnovationsScreenState extends State<InnovationsScreen> {
-  String selectedStatus = 'All Status';
-  String selectedType = 'All Types';
-  String selectedDept = 'All Departments';
-  TextEditingController searchController = TextEditingController();
-  int currentPage = 1;
-  int itemsPerPage = 3;
+  String _selectedStatus = 'All Status';
+  String _selectedType = 'All Types';
+  String _selectedDept = 'All Departments';
+  String _searchQuery = '';
 
-  // Dummy "current faculty department" — will come from auth/DB later
-  final String facultyDept = 'Engineering';
-  // Dummy "current student name" — will come from auth/DB later
-  final String studentName = 'Alex P.';
+  List<Innovation> _innovations = [];
+  bool _isLoading = true;
+  String? _error;
 
-  final List<Map<String, String>> allSubmissions = [
-    {
-      'title': 'AI-Driven Crop Analysis',
-      'id': '#INV-2023-001',
-      'type': 'Research',
-      'submittedBy': 'Dr. J. Smith',
-      'department': 'Agriculture',
-      'date': 'Oct 24, 2023',
-      'funding': '\$125,000',
-      'status': 'Approved',
-      'submitterRole': 'faculty',
-    },
-    {
-      'title': 'Smart Campus Energy Grid',
-      'id': '#INV-2023-045',
-      'type': 'Product',
-      'submittedBy': 'Sarah Chen',
-      'department': 'Engineering',
-      'date': 'Oct 22, 2023',
-      'funding': '\$50,000',
-      'status': 'Pending',
-      'submitterRole': 'student',
-    },
-    {
-      'title': 'Biodegradable Plastic',
-      'id': '#INV-2023-089',
-      'type': 'Research',
-      'submittedBy': 'M. Johnson',
-      'department': 'Engineering',
-      'date': 'Oct 20, 2023',
-      'funding': '\$75,000',
-      'status': 'Rejected',
-      'submitterRole': 'student',
-    },
-    {
-      'title': 'Community Outreach App',
-      'id': '#INV-2023-102',
-      'type': 'Service',
-      'submittedBy': 'Alex P.',
-      'department': 'Sociology',
-      'date': 'Oct 18, 2023',
-      'funding': '\$15,000',
-      'status': 'Pending',
-      'submitterRole': 'student',
-    },
-    {
-      'title': 'Robotics Arm Prototype',
-      'id': '#INV-2023-110',
-      'type': 'Product',
-      'submittedBy': 'Prof. R. Kumar',
-      'department': 'Engineering',
-      'date': 'Oct 15, 2023',
-      'funding': '\$90,000',
-      'status': 'Approved',
-      'submitterRole': 'faculty',
-    },
-    {
-      'title': 'NLP Research Paper',
-      'id': '#INV-2023-118',
-      'type': 'Research',
-      'submittedBy': 'Alex P.',
-      'department': 'Sociology',
-      'date': 'Oct 10, 2023',
-      'funding': '\$5,000',
-      'status': 'Approved',
-      'submitterRole': 'student',
-    },
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _fetchData();
+  }
 
-  List<Map<String, String>> get roleFilteredSubmissions {
-    if (widget.role == 'admin') {
-      return allSubmissions;
-    } else if (widget.role == 'faculty') {
-      return allSubmissions
-          .where(
-            (s) =>
-                s['department'] == facultyDept ||
-                s['submittedBy'] == 'Dr. J. Smith',
-          )
-          .toList();
-    } else {
-      return allSubmissions
-          .where((s) => s['submittedBy'] == studentName)
-          .toList();
+  Future<void> _fetchData() async {
+    setState(() {
+      _isLoading = true;
+      _error = null;
+    });
+    try {
+      List<Innovation> data;
+      if (widget.role == 'admin') {
+        data = await InnovationService.fetchAll();
+      } else if (widget.role == 'faculty') {
+        final profile = await AuthService.getMyProfile();
+        data = await InnovationService.fetchByDept(profile?.department ?? '');
+      } else {
+        final uid = AuthService.currentUserId;
+        data = uid != null ? await InnovationService.fetchMine(uid) : [];
+      }
+      if (mounted)
+        setState(() {
+          _innovations = data;
+          _isLoading = false;
+        });
+    } catch (e) {
+      if (mounted)
+        setState(() {
+          _error = e.toString();
+          _isLoading = false;
+        });
     }
   }
 
-  List<Map<String, String>> get filteredList {
-    return roleFilteredSubmissions.where((s) {
-      if (searchController.text.isNotEmpty &&
-          !s['title']!.toLowerCase().contains(
-            searchController.text.toLowerCase(),
-          )) {
-        return false;
-      }
-      if (selectedStatus != 'All Status' && s['status'] != selectedStatus) {
-        return false;
-      }
-      if (selectedType != 'All Types' && s['type'] != selectedType) {
-        return false;
-      }
-      if (selectedDept != 'All Departments' &&
-          s['department'] != selectedDept) {
-        return false;
-      }
-      return true;
+  // Apply local filters + search on top of fetched data
+  List<Innovation> get _filtered {
+    return _innovations.where((s) {
+      final statusMatch =
+          _selectedStatus == 'All Status' ||
+          s.status.toLowerCase() == _selectedStatus.toLowerCase();
+      final typeMatch = _selectedType == 'All Types' || s.type == _selectedType;
+      final deptMatch =
+          _selectedDept == 'All Departments' || s.department == _selectedDept;
+      final searchMatch =
+          _searchQuery.isEmpty ||
+          s.title.toLowerCase().contains(_searchQuery.toLowerCase());
+      return statusMatch && typeMatch && deptMatch && searchMatch;
     }).toList();
-  }
-
-  Map<String, String> get summaryNumbers {
-    final base = roleFilteredSubmissions;
-    final total = base.length;
-    final approved = base.where((s) => s['status'] == 'Approved').length;
-    final pending = base.where((s) => s['status'] == 'Pending').length;
-    final rejected = base.where((s) => s['status'] == 'Rejected').length;
-    return {
-      'total': total.toString(),
-      'approved': approved.toString(),
-      'pending': pending.toString(),
-      'rejected': rejected.toString(),
-    };
   }
 
   @override
   Widget build(BuildContext context) {
-    final t = TC.of(context);
-    final start = (currentPage - 1) * itemsPerPage;
-    final end = start + itemsPerPage;
-    final paginatedList = filteredList.sublist(
-      start,
-      end > filteredList.length ? filteredList.length : end,
-    );
-
-    final title = widget.role == 'admin'
-        ? 'Manage Innovations'
-        : widget.role == 'faculty'
-        ? 'Department Innovations'
-        : 'My Innovations';
-
     return AppLayout(
-      title: title,
+      title: 'Manage Innovations',
       role: widget.role,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -173,7 +89,7 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
           const SizedBox(height: 20),
           _buildFiltersRow(context),
           const SizedBox(height: 16),
-          _buildTable(context, paginatedList),
+          _buildContent(context),
         ],
       ),
     );
@@ -181,40 +97,43 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
 
   Widget _buildSummaryCards(BuildContext context) {
     final t = TC.of(context);
-    final nums = summaryNumbers;
-
-    final totalLabel = widget.role == 'admin'
-        ? 'Total Submissions'
-        : widget.role == 'faculty'
-        ? 'Dept Submissions'
-        : 'My Submissions';
+    final total = _innovations.length;
+    final approved = _innovations
+        .where((i) => i.status.toLowerCase() == 'approved')
+        .length;
+    final pending = _innovations
+        .where((i) => i.status.toLowerCase() == 'pending')
+        .length;
+    final rejected = _innovations
+        .where((i) => i.status.toLowerCase() == 'rejected')
+        .length;
 
     final cards = [
       {
-        'label': totalLabel,
-        'value': nums['total']!,
+        'label': 'Total Submissions',
+        'value': '$total',
         'sub': 'All time',
         'color': AppTheme.primary,
         'icon': Icons.description_outlined,
       },
       {
         'label': 'Approved',
-        'value': nums['approved']!,
-        'sub': 'Accepted',
+        'value': '$approved',
+        'sub': 'Successfully reviewed',
         'color': AppTheme.accent,
         'icon': Icons.check_circle_outline,
       },
       {
         'label': 'Pending Review',
-        'value': nums['pending']!,
-        'sub': 'Awaiting review',
+        'value': '$pending',
+        'sub': 'Awaiting decision',
         'color': AppTheme.warning,
         'icon': Icons.hourglass_empty_outlined,
       },
       {
         'label': 'Rejected',
-        'value': nums['rejected']!,
-        'sub': 'Not accepted',
+        'value': '$rejected',
+        'sub': 'Not approved',
         'color': AppTheme.danger,
         'icon': Icons.cancel_outlined,
       },
@@ -284,74 +203,68 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
 
   Widget _buildFiltersRow(BuildContext context) {
     final t = TC.of(context);
-
     return Row(
       children: [
         Expanded(
           child: TextField(
-            controller: searchController,
-            onChanged: (_) => setState(() => currentPage = 1),
+            style: TextStyle(color: t.text),
+            onChanged: (v) => setState(() => _searchQuery = v),
             decoration: InputDecoration(
               hintText: 'Search innovations...',
-              hintStyle: const TextStyle(fontSize: 13),
-              prefixIcon: const Icon(Icons.search, size: 18),
+              hintStyle: TextStyle(fontSize: 13, color: t.muted),
+              prefixIcon: Icon(Icons.search, size: 18, color: t.muted),
               contentPadding: const EdgeInsets.symmetric(vertical: 10),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
               ),
+              filled: true,
+              fillColor: t.bg,
             ),
           ),
         ),
         const SizedBox(width: 12),
-        if (widget.role == 'admin') ...[
-          _buildDropdown(
-            context,
-            [
-              'All Departments',
-              'Engineering',
-              'Agriculture',
-              'Chemistry',
-              'Sociology',
-              'Science',
-              'Arts',
-              'Business',
-            ],
-            selectedDept,
-            (v) => setState(() {
-              selectedDept = v!;
-              currentPage = 1;
-            }),
-          ),
-          const SizedBox(width: 8),
-        ],
         _buildDropdown(
           context,
-          ['All Types', 'Research', 'Product', 'Service'],
-          selectedType,
-          (v) => setState(() {
-            selectedType = v!;
-            currentPage = 1;
-          }),
+          [
+            'All Departments',
+            'Engineering',
+            'Computer Science',
+            'Management',
+            'Arts',
+            'Administration',
+          ],
+          _selectedDept,
+          (v) => setState(() => _selectedDept = v!),
         ),
         const SizedBox(width: 8),
         _buildDropdown(
           context,
-          ['All Status', 'Approved', 'Pending', 'Rejected'],
-          selectedStatus,
-          (v) => setState(() {
-            selectedStatus = v!;
-            currentPage = 1;
-          }),
+          [
+            'All Types',
+            'Research',
+            'Patent',
+            'Grant',
+            'Startup',
+            'Product',
+            'Service',
+          ],
+          _selectedType,
+          (v) => setState(() => _selectedType = v!),
+        ),
+        const SizedBox(width: 8),
+        _buildDropdown(
+          context,
+          ['All Status', 'Approved', 'Pending', 'Rejected', 'Draft'],
+          _selectedStatus,
+          (v) => setState(() => _selectedStatus = v!),
         ),
         const SizedBox(width: 12),
-        if (widget.role == 'admin') ...[
-          OutlinedButton.icon(
-            onPressed: () {},
-            icon: const Icon(Icons.download, size: 14),
-            label: const Text('Export', style: TextStyle(fontSize: 12)),
-          ),
-          const SizedBox(width: 8),
-        ],
+        IconButton(
+          icon: Icon(Icons.refresh, color: t.primary),
+          tooltip: 'Refresh',
+          onPressed: _fetchData,
+        ),
+        const SizedBox(width: 4),
         ElevatedButton.icon(
           onPressed: () => context.go('/innovations/add', extra: widget.role),
           icon: const Icon(Icons.add, size: 14),
@@ -368,37 +281,90 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
     void Function(String?) onChanged,
   ) {
     final t = TC.of(context);
-
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: BoxDecoration(
         border: Border.all(color: t.div),
         borderRadius: BorderRadius.circular(8),
+        color: t.bg,
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
           value: value,
+          dropdownColor: t.card,
+          style: TextStyle(fontSize: 13, color: t.text),
           items: items
               .map(
                 (i) => DropdownMenuItem(
                   value: i,
-                  child: Text(i, style: const TextStyle(fontSize: 13)),
+                  child: Text(i, style: TextStyle(fontSize: 13, color: t.text)),
                 ),
               )
               .toList(),
           onChanged: onChanged,
-          icon: const Icon(Icons.keyboard_arrow_down, size: 16),
+          icon: Icon(Icons.keyboard_arrow_down, size: 16, color: t.muted),
         ),
       ),
     );
   }
 
-  Widget _buildTable(
-    BuildContext context,
-    List<Map<String, String>> paginatedList,
-  ) {
+  Widget _buildContent(BuildContext context) {
+    if (_isLoading) {
+      return Container(
+        height: 300,
+        alignment: Alignment.center,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            CircularProgressIndicator(color: AppTheme.primary),
+            const SizedBox(height: 16),
+            Text(
+              'Loading innovations...',
+              style: TextStyle(color: TC.of(context).muted),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_error != null) {
+      return Container(
+        height: 300,
+        alignment: Alignment.center,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Icon(Icons.error_outline, color: AppTheme.danger, size: 48),
+            const SizedBox(height: 12),
+            Text(
+              'Failed to load data',
+              style: TextStyle(
+                color: TC.of(context).text,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _error!,
+              style: const TextStyle(color: AppTheme.danger, fontSize: 12),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: _fetchData,
+              icon: const Icon(Icons.refresh, size: 14),
+              label: const Text('Try Again'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return _buildTable(context);
+  }
+
+  Widget _buildTable(BuildContext context) {
     final t = TC.of(context);
-    final totalPages = (filteredList.length / itemsPerPage).ceil();
+    final filtered = _filtered;
 
     return Container(
       decoration: BoxDecoration(
@@ -411,7 +377,7 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // HEADER
+          // Header
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             decoration: BoxDecoration(
@@ -419,86 +385,103 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
             ),
             child: Row(
               children: [
-                const Expanded(flex: 3, child: _TableHeader('TITLE')),
-                const Expanded(flex: 1, child: _TableHeader('TYPE')),
-                const Expanded(flex: 2, child: _TableHeader('SUBMITTED BY')),
-                const Expanded(flex: 1, child: _TableHeader('DEPT')),
-                const Expanded(flex: 1, child: _TableHeader('DATE')),
-                if (widget.role != 'student')
-                  const Expanded(flex: 1, child: _TableHeader('FUNDING')),
-                const SizedBox(width: 110, child: _TableHeader('STATUS')),
-                const SizedBox(width: 90, child: _TableHeader('ACTIONS')),
+                // Header
+                Expanded(flex: 4, child: _headerText('TITLE', t)),
+                Expanded(
+                  flex: 2,
+                  child: _headerText(
+                    'TYPE',
+                    t,
+                    alignment: Alignment.centerLeft,
+                  ),
+                ),
+                Expanded(flex: 2, child: _headerText('SUBMITTED BY', t)),
+                Expanded(
+                  flex: 2,
+                  child: _headerText('DEPT', t, alignment: Alignment.center),
+                ),
+                Expanded(
+                  flex: 2,
+                  child: _headerText('DATE', t, alignment: Alignment.center),
+                ),
+                if (widget.role == 'admin')
+                  Expanded(
+                    flex: 2,
+                    child: _headerText(
+                      'FUNDING',
+                      t,
+                      alignment: Alignment.centerLeft,
+                    ),
+                  ),
+                Expanded(
+                  flex: 2,
+                  child: _headerText('STATUS', t, alignment: Alignment.center),
+                ),
+                SizedBox(
+                  width: 90,
+                  child: _headerText(
+                    'ACTIONS',
+                    t,
+                    alignment: Alignment.centerRight,
+                  ),
+                ),
               ],
             ),
           ),
 
-          // ROWS
-          if (paginatedList.isEmpty)
+          // Empty state
+          if (filtered.isEmpty)
             Padding(
-              padding: const EdgeInsets.all(32),
-              child: Center(
-                child: Text(
-                  'No innovations found',
-                  style: TextStyle(color: t.muted, fontSize: 13),
-                ),
+              padding: const EdgeInsets.symmetric(vertical: 40),
+              child: Column(
+                children: [
+                  Icon(Icons.lightbulb_outline, size: 48, color: t.muted),
+                  const SizedBox(height: 12),
+                  Text(
+                    'No innovations found',
+                    style: TextStyle(
+                      color: t.text,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Try adjusting your filters or add a new innovation',
+                    style: TextStyle(color: t.muted, fontSize: 12),
+                  ),
+                ],
               ),
             )
           else
-            ...paginatedList.map((s) => _buildTableRow(context, s)),
+            ...filtered.map((s) => _buildTableRow(context, s)),
 
-          // FOOTER
+          // Footer
           Padding(
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
                 Text(
-                  filteredList.isEmpty
-                      ? 'No entries'
-                      : 'Showing ${(currentPage - 1) * itemsPerPage + 1}'
-                            '-${(currentPage * itemsPerPage > filteredList.length ? filteredList.length : currentPage * itemsPerPage)}'
-                            ' of ${filteredList.length} entries',
+                  'Showing ${filtered.length} of ${_innovations.length} entries',
                   style: TextStyle(fontSize: 12, color: t.muted),
                 ),
                 const Spacer(),
-                _PageButton(
-                  label: 'Previous',
-                  enabled: currentPage > 1,
-                  onTap: () => setState(() => currentPage--),
-                ),
-                ...List.generate(totalPages, (i) {
-                  final page = i + 1;
-                  final isActive = page == currentPage;
-                  return GestureDetector(
-                    onTap: () => setState(() => currentPage = page),
-                    child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 3),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isActive ? AppTheme.primary : Colors.transparent,
-                        border: Border.all(
-                          color: isActive ? AppTheme.primary : t.div,
-                        ),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(
-                        '$page',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: isActive ? Colors.white : null,
-                          fontWeight: isActive ? FontWeight.w600 : null,
-                        ),
-                      ),
+                if (_selectedStatus != 'All Status' ||
+                    _selectedType != 'All Types' ||
+                    _selectedDept != 'All Departments' ||
+                    _searchQuery.isNotEmpty)
+                  TextButton.icon(
+                    onPressed: () => setState(() {
+                      _selectedStatus = 'All Status';
+                      _selectedType = 'All Types';
+                      _selectedDept = 'All Departments';
+                      _searchQuery = '';
+                    }),
+                    icon: const Icon(Icons.clear, size: 12),
+                    label: const Text(
+                      'Clear Filters',
+                      style: TextStyle(fontSize: 12),
                     ),
-                  );
-                }),
-                _PageButton(
-                  label: 'Next',
-                  enabled: currentPage < totalPages,
-                  onTap: () => setState(() => currentPage++),
-                ),
+                  ),
               ],
             ),
           ),
@@ -507,30 +490,57 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
     );
   }
 
-  Widget _buildTableRow(BuildContext context, Map<String, String> s) {
+  Widget _headerText(
+    String label,
+    TC t, {
+    Alignment alignment = Alignment.centerLeft,
+  }) {
+    return Align(
+      alignment: alignment,
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: t.muted,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTableRow(BuildContext context, Innovation s) {
     final t = TC.of(context);
-
-    final status = s['status']!;
-    final statusColor = status == 'Approved'
+    final status = s.status;
+    final statusColor = status.toLowerCase() == 'approved'
         ? AppTheme.accent
-        : status == 'Pending'
+        : status.toLowerCase() == 'pending'
         ? AppTheme.warning
-        : AppTheme.danger;
+        : status.toLowerCase() == 'rejected'
+        ? AppTheme.danger
+        : t.muted;
 
-    final typeColor = s['type'] == 'Research'
+    final typeColor = s.type == 'Research'
         ? AppTheme.secondary
-        : s['type'] == 'Product'
+        : s.type == 'Patent'
         ? AppTheme.accent
         : AppTheme.warning;
-
-    final canApproveReject =
-        widget.role == 'admin' ||
-        (widget.role == 'faculty' && s['submitterRole'] == 'student');
 
     return InkWell(
       onTap: () => context.go(
         '/innovations/detail',
-        extra: {'submission': s, 'role': widget.role},
+        extra: {
+          'submission': {
+            'title': s.title,
+            'id': '#INV-${s.innovationId}',
+            'type': s.type ?? 'Research',
+            'department': s.department ?? '',
+            'date': s.createdAt?.toString().substring(0, 10) ?? '',
+            'funding': '\$${s.fundingAmount.toStringAsFixed(0)}',
+            'status': status[0].toUpperCase() + status.substring(1),
+          },
+          'role': widget.role,
+          'innovationId': s.innovationId,
+        },
       ),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
@@ -539,16 +549,13 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
         ),
         child: Row(
           children: [
-            // TITLE
             Expanded(
-              flex: 3,
+              flex: 4,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    s['title']!,
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
+                    s.title,
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w500,
@@ -556,96 +563,173 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
                     ),
                   ),
                   Text(
-                    'ID: ${s['id']}',
+                    'ID: #INV-${s.innovationId}',
                     style: TextStyle(fontSize: 11, color: t.muted),
                   ),
                 ],
               ),
             ),
-
-            // TYPE
-            Expanded(
-              flex: 1,
-              child: _Chip(label: s['type']!, color: typeColor),
-            ),
-
-            // SUBMITTED BY
+            // TYPE — wrap chip in Align to prevent stretching
             Expanded(
               flex: 2,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(
-                  s['submittedBy']!,
-                  style: TextStyle(fontSize: 13, color: t.text),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: typeColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    s.type ?? 'Research',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: typeColor,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                 ),
               ),
             ),
-
-            // DEPARTMENT
+            // SUBMITTED BY
             Expanded(
-              flex: 1,
-              child: _Chip(label: s['department']!, color: AppTheme.primary),
+              flex: 2,
+              child: Text(
+                s.submittedBy ?? 'Unknown',
+                style: TextStyle(fontSize: 13, color: t.text),
+                overflow: TextOverflow.ellipsis,
+                maxLines: 1,
+              ),
             ),
-
-            // DATE
+            // DEPT — wrap chip in Align
             Expanded(
-              flex: 1,
+              flex: 2,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: Text(
-                  s['date']!,
-                  style: TextStyle(fontSize: 12, color: t.muted),
-                ),
-              ),
-            ),
-
-            // FUNDING — admin and faculty only
-            if (widget.role != 'student')
-              Expanded(
-                flex: 1,
-                child: Align(
-                  alignment: Alignment.centerLeft,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: t.primary.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                   child: Text(
-                    s['funding']!,
-                    style: TextStyle(fontSize: 12, color: t.text),
+                    s.department ?? '-',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: t.primary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
                   ),
                 ),
               ),
-
-            // STATUS
-            SizedBox(
-              width: 110,
-              child: _StatusBadge(status: status, color: statusColor),
             ),
-
-            // ACTIONS
-            SizedBox(
-              width: 90,
-              child: Row(
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.visibility_outlined, size: 16),
-                    onPressed: () => context.go(
-                      '/innovations/detail',
-                      extra: {'submission': s, 'role': widget.role},
-                    ),
-                    tooltip: 'View',
+            // DATE
+            Expanded(
+              flex: 2,
+              child: Text(
+                s.createdAt?.toString().substring(0, 10) ?? '-',
+                style: TextStyle(fontSize: 12, color: t.muted),
+              ),
+            ),
+            // FUNDING (admin only)
+            if (widget.role == 'admin')
+              Expanded(
+                flex: 2,
+                child: Text(
+                  '\$${s.fundingAmount.toStringAsFixed(0)}',
+                  style: TextStyle(fontSize: 12, color: t.text),
+                ),
+              ),
+            // STATUS — Align to left
+            Expanded(
+              flex: 2,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
                   ),
-                  if (widget.role == 'admin')
-                    IconButton(
-                      icon: const Icon(Icons.edit_outlined, size: 16),
-                      onPressed: () {},
-                      tooltip: 'Edit',
-                    ),
-                  if (canApproveReject && widget.role != 'admin')
-                    IconButton(
-                      icon: Icon(
-                        Icons.check_circle_outline,
-                        size: 16,
-                        color: AppTheme.accent,
+                  decoration: BoxDecoration(
+                    color: statusColor.withOpacity(0.1),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: statusColor,
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                      onPressed: () => _showQuickAction(context, s),
-                      tooltip: 'Review',
+                      const SizedBox(width: 4),
+                      Text(
+                        status[0].toUpperCase() + status.substring(1),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: statusColor,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // ACTIONS — more breathing room
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 95),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _actionIcon(
+                    icon: Icons.visibility_outlined,
+                    tooltip: 'View',
+                    color: t.muted,
+                    onTap: () => context.go(
+                      '/innovations/detail',
+                      extra: {
+                        'submission': {
+                          'title': s.title,
+                          'id': '#INV-${s.innovationId}',
+                          'type': s.type ?? 'Research',
+                          'department': s.department ?? '',
+                          'date':
+                              s.createdAt?.toString().substring(0, 10) ?? '',
+                          'funding': '\$${s.fundingAmount.toStringAsFixed(0)}',
+                          'status':
+                              status[0].toUpperCase() + status.substring(1),
+                        },
+                        'role': widget.role,
+                        'innovationId': s.innovationId,
+                      },
+                    ),
+                  ),
+
+                  if (widget.role == 'admin' || widget.role == 'faculty')
+                    _actionIcon(
+                      icon: Icons.edit_outlined,
+                      tooltip: 'Edit',
+                      onTap: () {},
+                    ),
+
+                  if (widget.role == 'admin')
+                    _actionIcon(
+                      icon: Icons.delete_outline,
+                      tooltip: 'Delete',
+                      color: AppTheme.danger,
+                      onTap: () => _confirmDelete(context, s),
                     ),
                 ],
               ),
@@ -656,36 +740,27 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
     );
   }
 
-  void _showQuickAction(BuildContext context, Map<String, String> s) {
+  void _confirmDelete(BuildContext context, Innovation s) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Review: ${s['title']}'),
-        content: const Text('Choose an action for this submission:'),
+      builder: (_) => AlertDialog(
+        title: const Text('Delete Innovation'),
+        content: Text(
+          'Are you sure you want to delete "${s.title}"? This cannot be undone.',
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () => Navigator.pop(context),
             child: const Text('Cancel'),
           ),
-          OutlinedButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Submission rejected')),
-              );
-            },
-            style: OutlinedButton.styleFrom(foregroundColor: AppTheme.danger),
-            child: const Text('Reject'),
-          ),
           ElevatedButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Submission approved')),
-              );
+            onPressed: () async {
+              Navigator.pop(context);
+              await InnovationService.delete(s.innovationId!);
+              _fetchData();
             },
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accent),
-            child: const Text('Approve'),
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.danger),
+            child: const Text('Delete'),
           ),
         ],
       ),
@@ -693,124 +768,21 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
   }
 }
 
-// ── Supporting widgets ──────────────────────────────────────────────────────
-
-class _TableHeader extends StatelessWidget {
-  final String label;
-  const _TableHeader(this.label);
-
-  @override
-  Widget build(BuildContext context) {
-    final t = TC.of(context);
-    return Text(
-      label,
-      style: TextStyle(
-        fontSize: 11,
-        fontWeight: FontWeight.w600,
-        color: t.muted,
+Widget _actionIcon({
+  required IconData icon,
+  required VoidCallback onTap,
+  String? tooltip,
+  Color? color,
+}) {
+  return Tooltip(
+    message: tooltip ?? '',
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        child: Icon(icon, size: 16, color: color),
       ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  final String label;
-  final Color color;
-  const _Chip({required this.label, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        constraints: const BoxConstraints(minWidth: 70),
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text(
-          label,
-          overflow: TextOverflow.ellipsis,
-          maxLines: 1,
-          style: TextStyle(
-            fontSize: 11,
-            color: color,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusBadge extends StatelessWidget {
-  final String status;
-  final Color color;
-  const _StatusBadge({required this.status, required this.color});
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-        constraints: const BoxConstraints(minWidth: 90),
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              status,
-              style: TextStyle(
-                fontSize: 11,
-                color: color,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PageButton extends StatelessWidget {
-  final String label;
-  final bool enabled;
-  final VoidCallback onTap;
-  const _PageButton({
-    required this.label,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final t = TC.of(context);
-    return InkWell(
-      onTap: enabled ? onTap : null,
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 4),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          border: Border.all(color: enabled ? t.div : t.div.withOpacity(0.4)),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(fontSize: 12, color: enabled ? null : t.muted),
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }

@@ -395,7 +395,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                     ),
                 ],
               ),
-              if (trailing != null) trailing,
+              ?trailing,
             ],
           ),
           const SizedBox(height: 16),

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:innovation/app.dart';
 import '../../core/constants/app_theme.dart';
 import '../../widgets/common/app_layout.dart';
 
@@ -328,7 +327,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     ),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
-                      value: selectedReportType,
+                      initialValue: selectedReportType,
                       dropdownColor: t.card,
                       style: TextStyle(fontSize: 13, color: t.text),
                       decoration: InputDecoration(
@@ -375,7 +374,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     ),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
-                      value: selectedDateRange,
+                      initialValue: selectedDateRange,
                       dropdownColor: t.card,
                       style: TextStyle(fontSize: 13, color: t.text),
                       decoration: InputDecoration(
@@ -1028,7 +1027,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     ),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
-                      value: _certRecipient,
+                      initialValue: _certRecipient,
                       dropdownColor: t.card,
                       style: TextStyle(fontSize: 13, color: t.text),
                       decoration: InputDecoration(
@@ -1083,7 +1082,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     ),
                     const SizedBox(height: 6),
                     DropdownButtonFormField<String>(
-                      value: _certAwardType,
+                      initialValue: _certAwardType,
                       dropdownColor: t.card,
                       style: TextStyle(fontSize: 13, color: t.text),
                       decoration: InputDecoration(

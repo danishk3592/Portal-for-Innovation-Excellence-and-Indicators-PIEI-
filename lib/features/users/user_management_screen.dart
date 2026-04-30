@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:innovation/app.dart';
 import '../../core/constants/app_theme.dart';
 import '../../widgets/common/app_layout.dart';
 
@@ -142,9 +141,13 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   void _toggleSelectAll() {
     setState(() {
       if (_allOnPageSelected) {
-        for (final u in _pageUsers) _selectedEmails.remove(u['email']);
+        for (final u in _pageUsers) {
+          _selectedEmails.remove(u['email']);
+        }
       } else {
-        for (final u in _pageUsers) _selectedEmails.add(u['email']!);
+        for (final u in _pageUsers) {
+          _selectedEmails.add(u['email']!);
+        }
       }
     });
   }
@@ -611,7 +614,9 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
     final pagesToShow = <int>[];
     if (total <= 5) {
-      for (int i = 1; i <= total; i++) pagesToShow.add(i);
+      for (int i = 1; i <= total; i++) {
+        pagesToShow.add(i);
+      }
     } else {
       pagesToShow.addAll([1, 2, 3]);
       if (!pagesToShow.contains(current)) pagesToShow.add(current);
@@ -1001,7 +1006,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
-                    value: selectedRole,
+                    initialValue: selectedRole,
                     hint: Text('Select Role', style: TextStyle(color: t.muted)),
                     dropdownColor: t.card,
                     style: TextStyle(fontSize: 13, color: t.text),
@@ -1027,7 +1032,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                   ),
                   const SizedBox(height: 12),
                   DropdownButtonFormField<String>(
-                    value: selectedDept,
+                    initialValue: selectedDept,
                     hint: Text(
                       'Select Department',
                       style: TextStyle(color: t.muted),

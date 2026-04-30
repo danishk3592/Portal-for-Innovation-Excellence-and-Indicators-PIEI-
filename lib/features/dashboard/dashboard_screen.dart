@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../app.dart';
 import '../../core/constants/app_theme.dart';
 import '../../widgets/common/app_layout.dart';
 import '../../widgets/common/kpi_card.dart';

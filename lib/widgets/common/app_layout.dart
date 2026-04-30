@@ -351,7 +351,7 @@ class _TopBarState extends State<_TopBar> {
                 shrinkWrap: true,
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 itemCount: results.length,
-                separatorBuilder: (_, __) =>
+                separatorBuilder: (_, _) =>
                     Divider(height: 1, color: borderColor),
                 itemBuilder: (_, i) {
                   final p = results[i];

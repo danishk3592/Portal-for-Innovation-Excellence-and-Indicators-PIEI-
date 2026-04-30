@@ -298,7 +298,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       children: [
                         _label('Department'),
                         DropdownButtonFormField<String>(
-                          value: _selectedDept,
+                          initialValue: _selectedDept,
                           decoration: _inputDec(''),
                           dropdownColor: _cardColor,
                           style: TextStyle(fontSize: 13, color: _textColor),
@@ -532,7 +532,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         width: 80,
                         child: Switch(
                           value: ind['active'] as bool,
-                          activeColor: AppTheme.accent,
+                          activeThumbColor: AppTheme.accent,
                           onChanged: (v) =>
                               setState(() => indicators[i]['active'] = v),
                         ),
@@ -653,7 +653,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   children: [
                     _label('Default Language'),
                     DropdownButtonFormField<String>(
-                      value: selectedLanguage,
+                      initialValue: selectedLanguage,
                       decoration: _inputDec(''),
                       dropdownColor: _cardColor,
                       style: TextStyle(fontSize: 13, color: _textColor),
@@ -873,7 +873,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ),
               ],
               const Spacer(),
-              if (trailing != null) trailing,
+              ?trailing,
             ],
           ),
           const SizedBox(height: 20),
@@ -914,7 +914,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           ),
           Switch(
             value: value,
-            activeColor: AppTheme.accent,
+            activeThumbColor: AppTheme.accent,
             onChanged: onChanged,
           ),
         ],
@@ -1163,7 +1163,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: _newIndicatorCategory,
+                  initialValue: _newIndicatorCategory,
                   hint: Text(
                     'Select Category',
                     style: TextStyle(color: _mutedColor),
@@ -1292,7 +1292,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: cat,
+                  initialValue: cat,
                   dropdownColor: _cardColor,
                   style: TextStyle(fontSize: 13, color: _textColor),
                   decoration: InputDecoration(
