@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import '../../app.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/services/auth_service.dart';
+import '../../core/services/settings_service.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -18,9 +19,6 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _isLoading = false;
   String? _errorMessage;
 
-  // ── Testing helper — remove once real auth is verified working ────────────
-  String _testRole = 'admin';
-
   @override
   void dispose() {
     _emailController.dispose();
@@ -28,17 +26,9 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  // ── Login ─────────────────────────────────────────────────────────────────
-
   Future<void> _login() async {
     final email = _emailController.text.trim();
     final password = _passwordController.text.trim();
-
-    // ── TESTING MODE: skip Supabase if fields are empty ───────────────────
-    if (email.isEmpty && password.isEmpty) {
-      context.go('/dashboard', extra: _testRole);
-      return;
-    }
 
     if (email.isEmpty || password.isEmpty) {
       setState(() => _errorMessage = 'Please enter your email and password.');
@@ -56,19 +46,175 @@ class _LoginScreenState extends State<LoginScreen> {
         password: password,
       );
       if (!mounted) return;
-      // Navigate using role from the DB profile
+      // Apply saved theme preference before navigating
+      try {
+        final prefs = await SettingsService.fetchPreferences(profile.id);
+        if (mounted && prefs != null) {
+          ThemeNotifier.of(context).value = prefs.darkMode;
+        }
+      } catch (_) {}
+      if (!mounted) return;
       context.go('/dashboard', extra: profile.role ?? 'student');
     } catch (e) {
-      setState(
-        () => _errorMessage =
-            'Login failed: ${e.toString().replaceAll('Exception: ', '')}',
-      );
+      if (mounted) {
+        setState(
+          () => _errorMessage =
+              'Login failed: ${e.toString().replaceAll('Exception: ', '')}',
+        );
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
-  // ── Build ─────────────────────────────────────────────────────────────────
+  void _showForgotPasswordDialog(BuildContext context) {
+    final emailController = TextEditingController(
+      text: _emailController.text.trim(),
+    );
+    bool isSending = false;
+    bool sent = false;
+
+    showDialog(
+      context: context,
+      builder: (_) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final t = TC.of(context);
+          return AlertDialog(
+            backgroundColor: t.card,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            title: Text(
+              'Reset Password',
+              style: TextStyle(color: t.text, fontWeight: FontWeight.bold),
+            ),
+            content: SizedBox(
+              width: 360,
+              child: sent
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: AppTheme.accent.withOpacity(0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.check_circle_outline,
+                                color: AppTheme.accent,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Password reset email sent! Check your inbox and follow the link.',
+                                  style: TextStyle(color: t.text, fontSize: 13),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Enter your email address and we\'ll send you a link to reset your password.',
+                          style: TextStyle(color: t.muted, fontSize: 13),
+                        ),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: emailController,
+                          style: TextStyle(color: t.text),
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: InputDecoration(
+                            hintText: 'name@institution.edu',
+                            hintStyle: TextStyle(color: t.muted, fontSize: 13),
+                            prefixIcon: Icon(
+                              Icons.mail_outline,
+                              size: 18,
+                              color: t.muted,
+                            ),
+                            filled: true,
+                            fillColor: t.bg,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: BorderSide(color: t.div),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: BorderSide(color: t.div),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(8),
+                              borderSide: BorderSide(
+                                color: t.primary,
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+            actions: sent
+                ? [
+                    ElevatedButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: const Text('Done'),
+                    ),
+                  ]
+                : [
+                    TextButton(
+                      onPressed: () => Navigator.pop(context),
+                      child: Text('Cancel', style: TextStyle(color: t.muted)),
+                    ),
+                    ElevatedButton(
+                      onPressed: isSending
+                          ? null
+                          : () async {
+                              final email = emailController.text.trim();
+                              if (email.isEmpty) return;
+                              setDialogState(() => isSending = true);
+                              try {
+                                await AuthService.resetPassword(email);
+                                setDialogState(() {
+                                  isSending = false;
+                                  sent = true;
+                                });
+                              } catch (e) {
+                                setDialogState(() => isSending = false);
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('Failed: ${e.toString()}'),
+                                      backgroundColor: AppTheme.danger,
+                                    ),
+                                  );
+                                }
+                              }
+                            },
+                      child: isSending
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('Send Reset Link'),
+                    ),
+                  ],
+          );
+        },
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -239,11 +385,15 @@ class _LoginScreenState extends State<LoginScreen> {
                                 padding: EdgeInsets.zero,
                                 minimumSize: Size.zero,
                               ),
-                              child: Text(
-                                'Forgot Password?',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: t.primary,
+                              child: TextButton(
+                                onPressed: () =>
+                                    _showForgotPasswordDialog(context),
+                                child: Text(
+                                  'Forgot Password?',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: t.primary,
+                                  ),
                                 ),
                               ),
                             ),
@@ -269,49 +419,6 @@ class _LoginScreenState extends State<LoginScreen> {
                               () => _obscurePassword = !_obscurePassword,
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 20),
-
-                        // Role selector — TESTING ONLY
-                        Text(
-                          'Select Role (Testing — leave fields empty to skip auth)',
-                          style: TextStyle(fontSize: 11, color: t.muted),
-                        ),
-                        const SizedBox(height: 6),
-                        DropdownButtonFormField<String>(
-                          initialValue: _testRole,
-                          dropdownColor: t.card,
-                          style: TextStyle(color: t.text, fontSize: 13),
-                          decoration: InputDecoration(
-                            filled: true,
-                            fillColor: isDark
-                                ? AppTheme.darkSurface
-                                : const Color(0xFFF9FAFB),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8),
-                              borderSide: BorderSide(color: t.div),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(8),
-                              borderSide: BorderSide(color: t.div),
-                            ),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 12,
-                            ),
-                          ),
-                          items: ['admin', 'faculty', 'student']
-                              .map(
-                                (r) => DropdownMenuItem(
-                                  value: r,
-                                  child: Text(
-                                    r,
-                                    style: TextStyle(color: t.text),
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                          onChanged: (v) => setState(() => _testRole = v!),
                         ),
                         const SizedBox(height: 24),
 
@@ -348,45 +455,6 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(height: 16),
 
-                        Row(
-                          children: [
-                            Expanded(child: Divider(color: t.div)),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                              ),
-                              child: Text(
-                                'OR',
-                                style: TextStyle(fontSize: 12, color: t.muted),
-                              ),
-                            ),
-                            Expanded(child: Divider(color: t.div)),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: () {},
-                            icon: Icon(
-                              Icons.key_outlined,
-                              size: 16,
-                              color: t.text,
-                            ),
-                            label: Text(
-                              'Login with Institutional SSO',
-                              style: TextStyle(fontSize: 13, color: t.text),
-                            ),
-                            style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                              side: BorderSide(color: t.div),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                            ),
-                          ),
-                        ),
                         const SizedBox(height: 20),
                         Center(
                           child: Text(
@@ -407,8 +475,6 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  // ── Helpers ───────────────────────────────────────────────────────────────
-
   Widget _label(String text, TC t) => Text(
     text,
     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: t.text),
@@ -427,6 +493,7 @@ class _LoginScreenState extends State<LoginScreen> {
       controller: controller,
       obscureText: obscure,
       style: TextStyle(color: t.text),
+      onSubmitted: (_) => _login(),
       decoration: InputDecoration(
         hintText: hint,
         hintStyle: TextStyle(color: t.muted, fontSize: 13),

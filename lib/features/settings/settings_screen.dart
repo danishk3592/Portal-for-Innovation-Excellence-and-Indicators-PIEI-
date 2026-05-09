@@ -92,7 +92,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         _nameController.text = _profile!.fullName ?? '';
         _emailController.text = _profile!.email ?? '';
         // All valid dropdown values — must match the items list exactly
-        const _validDepts = [
+        const validDepts = [
           'Computer Science',
           'Engineering',
           'Science',
@@ -104,8 +104,8 @@ class _SettingsScreenState extends State<SettingsScreen>
           'Medicine',
           'Other',
         ];
-        final _rawDept = _profile!.department ?? 'Computer Science';
-        _selectedDept = _validDepts.contains(_rawDept) ? _rawDept : 'Other';
+        final rawDept = _profile!.department ?? 'Computer Science';
+        _selectedDept = validDepts.contains(rawDept) ? rawDept : 'Other';
       }
 
       // Preferences
@@ -532,7 +532,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       children: [
                         _label('Department'),
                         DropdownButtonFormField<String>(
-                          value: _selectedDept,
+                          initialValue: _selectedDept,
                           decoration: _inputDec(''),
                           dropdownColor: _cardColor,
                           style: TextStyle(fontSize: 13, color: _textColor),
@@ -911,8 +911,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                           icon: Icons.light_mode_outlined,
                           isSelected: !themeNotifier.value,
                           onTap: () {
-                            if (themeNotifier.value)
+                            if (themeNotifier.value) {
                               themeNotifier.value = false;
+                            }
                           },
                         ),
                         const SizedBox(width: 8),
@@ -922,8 +923,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                           isSelected: themeNotifier.value,
                           isDarkCard: true,
                           onTap: () {
-                            if (!themeNotifier.value)
+                            if (!themeNotifier.value) {
                               themeNotifier.value = true;
+                            }
                           },
                         ),
                       ],
@@ -1090,7 +1092,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ),
               ],
               const Spacer(),
-              if (trailing != null) trailing,
+              ?trailing,
             ],
           ),
           const SizedBox(height: 20),
@@ -1351,7 +1353,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 _dlgField(ctrl: _newIndicatorNameCtrl, label: 'Metric Name'),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: _newIndicatorCategory,
+                  initialValue: _newIndicatorCategory,
                   hint: Text(
                     'Select Category',
                     style: TextStyle(color: _mutedColor),
@@ -1444,7 +1446,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 _dlgField(ctrl: nameCtrl, label: 'Metric Name'),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: cat,
+                  initialValue: cat,
                   dropdownColor: _cardColor,
                   style: TextStyle(fontSize: 13, color: _textColor),
                   decoration: InputDecoration(

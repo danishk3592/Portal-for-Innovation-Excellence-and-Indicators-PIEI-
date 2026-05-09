@@ -50,6 +50,8 @@ class Innovation {
   final String? type; // 'Research' | 'Patent' | 'Grant' | 'Startup' | …
   final double fundingAmount;
   final String? submittedBy; // uuid → profiles.id
+  final String? submitterName; // joined from profiles.full_name
+  final String? submitterRole;
   final String? reviewNote;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -63,6 +65,8 @@ class Innovation {
     this.type,
     this.fundingAmount = 0,
     this.submittedBy,
+    this.submitterName,
+    this.submitterRole,
     this.reviewNote,
     this.createdAt,
     this.updatedAt,
@@ -77,6 +81,11 @@ class Innovation {
     type: m['type'] as String?,
     fundingAmount: double.tryParse(m['funding_amount']?.toString() ?? '0') ?? 0,
     submittedBy: m['submitted_by'] as String?,
+    submitterName:
+        (m['profiles'] as Map<String, dynamic>?)?['full_name'] as String?,
+    submitterRole:
+        (m['profiles'] as Map<String, dynamic>?)?['role']
+            as String?, // ADD THIS LINE
     reviewNote: m['review_note'] as String?,
     createdAt: m['created_at'] != null
         ? DateTime.parse(m['created_at'] as String)

@@ -47,8 +47,8 @@ class SettingsService {
         .from('indicators')
         .update({
           'weight': weight,
-          if (category != null) 'category': category,
-          if (isActive != null) 'is_active': isActive,
+          'category': ?category,
+          'is_active': ?isActive,
         })
         .eq('indicator_id', indicatorId);
   }

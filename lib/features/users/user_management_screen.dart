@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import '../../app.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/models/models.dart';
+import '../../core/services/invite_service.dart';
 import '../../core/services/user_service.dart';
 import '../../widgets/common/app_layout.dart';
 
@@ -34,17 +34,19 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     });
     try {
       final data = await UserService.fetchAll();
-      if (mounted)
+      if (mounted) {
         setState(() {
           _users = data;
           _isLoading = false;
         });
+      }
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _error = e.toString();
           _isLoading = false;
         });
+      }
     }
   }
 
@@ -83,38 +85,32 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
 
   Widget _buildSummaryCards(BuildContext context) {
     final t = TC.of(context);
-    final total = _users.length;
-    final admins = _users.where((u) => u.role == 'admin').length;
-    final faculty = _users.where((u) => u.role == 'faculty').length;
-    final students = _users.where((u) => u.role == 'student').length;
-
     final cards = [
       {
         'label': 'Total Users',
-        'value': '$total',
+        'value': '${_users.length}',
         'icon': Icons.people_outline,
         'color': AppTheme.primary,
       },
       {
         'label': 'Admins',
-        'value': '$admins',
+        'value': '${_users.where((u) => u.role == 'admin').length}',
         'icon': Icons.admin_panel_settings_outlined,
         'color': AppTheme.danger,
       },
       {
         'label': 'Faculty',
-        'value': '$faculty',
+        'value': '${_users.where((u) => u.role == 'faculty').length}',
         'icon': Icons.school_outlined,
         'color': AppTheme.secondary,
       },
       {
         'label': 'Students',
-        'value': '$students',
+        'value': '${_users.where((u) => u.role == 'student').length}',
         'icon': Icons.person_outline,
         'color': AppTheme.accent,
       },
     ];
-
     return Row(
       children: cards
           .map(
@@ -292,7 +288,6 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       ),
       child: Column(
         children: [
-          // Header
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             decoration: BoxDecoration(
@@ -389,7 +384,6 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
         : u.role == 'faculty'
         ? AppTheme.secondary
         : AppTheme.accent;
-
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       decoration: BoxDecoration(
@@ -487,114 +481,282 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     );
   }
 
+  // ── ADD USER — InviteService.inviteUser → Edge Function ───────────────────
+
   void _showAddUserDialog(BuildContext context) {
-    final nameController = TextEditingController();
-    final emailController = TextEditingController();
-    String selectedRole = 'student';
-    String selectedDept = 'Engineering';
+    final nameCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    String role = 'student';
+    String dept = 'Engineering';
+    bool sending = false;
+    String? err;
 
     showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (_) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('Add New User'),
-          content: SizedBox(
-            width: 400,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+        builder: (context, set) {
+          final t = TC.of(context);
+          return AlertDialog(
+            backgroundColor: t.card,
+            title: Row(
               children: [
-                TextField(
-                  controller: nameController,
-                  decoration: InputDecoration(
-                    labelText: 'Full Name',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: emailController,
-                  decoration: InputDecoration(
-                    labelText: 'Email',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  value: selectedRole,
-                  decoration: InputDecoration(
-                    labelText: 'Role',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  items: ['admin', 'faculty', 'student']
-                      .map((r) => DropdownMenuItem(value: r, child: Text(r)))
-                      .toList(),
-                  onChanged: (v) => setDialogState(() => selectedRole = v!),
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  value: selectedDept,
-                  decoration: InputDecoration(
-                    labelText: 'Department',
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
-                  items:
-                      [
-                            'Engineering',
-                            'Computer Science',
-                            'Management',
-                            'Arts',
-                            'Administration',
-                          ]
-                          .map(
-                            (d) => DropdownMenuItem(value: d, child: Text(d)),
-                          )
-                          .toList(),
-                  onChanged: (v) => setDialogState(() => selectedDept = v!),
+                Icon(Icons.person_add_outlined, size: 18, color: t.primary),
+                const SizedBox(width: 8),
+                Text(
+                  'Invite New User',
+                  style: TextStyle(color: t.text, fontSize: 16),
                 ),
               ],
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              onPressed: () async {
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'User creation requires Supabase Admin API — coming soon',
+            content: SizedBox(
+              width: 420,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Info banner
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: t.primary.withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: t.primary.withOpacity(0.2)),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.mail_outline, size: 14, color: t.primary),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'An invite email will be sent. The user clicks the link and sets their own password.',
+                            style: TextStyle(fontSize: 11, color: t.primary),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                );
-              },
-              child: const Text('Add User'),
+                  const SizedBox(height: 16),
+
+                  // Error
+                  if (err != null) ...[
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: AppTheme.danger.withOpacity(0.08),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: AppTheme.danger.withOpacity(0.3),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.error_outline,
+                            size: 14,
+                            color: AppTheme.danger,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              err!,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: AppTheme.danger,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+
+                  // Name
+                  TextField(
+                    controller: nameCtrl,
+                    style: TextStyle(color: t.text),
+                    decoration: InputDecoration(
+                      labelText: 'Full Name',
+                      labelStyle: TextStyle(color: t.muted),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: BorderSide(color: t.div),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Email
+                  TextField(
+                    controller: emailCtrl,
+                    keyboardType: TextInputType.emailAddress,
+                    style: TextStyle(color: t.text),
+                    decoration: InputDecoration(
+                      labelText: 'Email Address',
+                      labelStyle: TextStyle(color: t.muted),
+                      hintText: 'user@university.edu',
+                      hintStyle: TextStyle(color: t.muted, fontSize: 12),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: BorderSide(color: t.div),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Role
+                  DropdownButtonFormField<String>(
+                    initialValue: role,
+                    dropdownColor: t.card,
+                    style: TextStyle(fontSize: 13, color: t.text),
+                    decoration: InputDecoration(
+                      labelText: 'Role',
+                      labelStyle: TextStyle(color: t.muted),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: BorderSide(color: t.div),
+                      ),
+                    ),
+                    items: ['admin', 'faculty', 'student']
+                        .map(
+                          (r) => DropdownMenuItem(
+                            value: r,
+                            child: Text(
+                              r[0].toUpperCase() + r.substring(1),
+                              style: TextStyle(color: t.text),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) => set(() => role = v!),
+                  ),
+                  const SizedBox(height: 12),
+
+                  // Department
+                  DropdownButtonFormField<String>(
+                    initialValue: dept,
+                    dropdownColor: t.card,
+                    style: TextStyle(fontSize: 13, color: t.text),
+                    decoration: InputDecoration(
+                      labelText: 'Department',
+                      labelStyle: TextStyle(color: t.muted),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                        borderSide: BorderSide(color: t.div),
+                      ),
+                    ),
+                    items:
+                        [
+                              'Engineering',
+                              'Computer Science',
+                              'Management',
+                              'Arts',
+                              'Administration',
+                              'Information Tech',
+                            ]
+                            .map(
+                              (d) => DropdownMenuItem(
+                                value: d,
+                                child: Text(d, style: TextStyle(color: t.text)),
+                              ),
+                            )
+                            .toList(),
+                    onChanged: (v) => set(() => dept = v!),
+                  ),
+                ],
+              ),
             ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: sending ? null : () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton.icon(
+                onPressed: sending
+                    ? null
+                    : () async {
+                        final name = nameCtrl.text.trim();
+                        final email = emailCtrl.text.trim();
+                        if (name.isEmpty) {
+                          set(() => err = 'Please enter a full name.');
+                          return;
+                        }
+                        if (!email.contains('@')) {
+                          set(() => err = 'Please enter a valid email.');
+                          return;
+                        }
+                        set(() {
+                          sending = true;
+                          err = null;
+                        });
+                        try {
+                          await InviteService.inviteUser(
+                            email: email,
+                            fullName: name,
+                            role: role,
+                            department: dept,
+                          );
+                          if (context.mounted) Navigator.pop(context);
+                          await _fetchUsers();
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text('Invite sent to $email!'),
+                                backgroundColor: AppTheme.accent,
+                                duration: const Duration(seconds: 4),
+                              ),
+                            );
+                          }
+                        } catch (e) {
+                          set(() {
+                            sending = false;
+                            err = e.toString().replaceFirst('Exception: ', '');
+                          });
+                        }
+                      },
+                icon: sending
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.send, size: 14),
+                label: Text(sending ? 'Sending invite…' : 'Send Invite'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
 
+  // ── EDIT USER ─────────────────────────────────────────────────────────────
+
   void _showEditUserDialog(BuildContext context, Profile u) {
-    final nameController = TextEditingController(text: u.fullName);
-    String selectedRole = u.role ?? 'student';
-    String selectedDept = u.department ?? 'Engineering';
+    final nameCtrl = TextEditingController(text: u.fullName);
+    String role = u.role ?? 'student';
+    String dept = u.department ?? 'Engineering';
 
     showDialog(
       context: context,
       builder: (_) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
+        builder: (context, set) => AlertDialog(
           title: const Text('Edit User'),
           content: SizedBox(
             width: 400,
@@ -602,7 +764,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
-                  controller: nameController,
+                  controller: nameCtrl,
                   decoration: InputDecoration(
                     labelText: 'Full Name',
                     border: OutlineInputBorder(
@@ -612,7 +774,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: selectedRole,
+                  initialValue: role,
                   decoration: InputDecoration(
                     labelText: 'Role',
                     border: OutlineInputBorder(
@@ -622,11 +784,11 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                   items: ['admin', 'faculty', 'student']
                       .map((r) => DropdownMenuItem(value: r, child: Text(r)))
                       .toList(),
-                  onChanged: (v) => setDialogState(() => selectedRole = v!),
+                  onChanged: (v) => set(() => role = v!),
                 ),
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: selectedDept,
+                  initialValue: dept,
                   decoration: InputDecoration(
                     labelText: 'Department',
                     border: OutlineInputBorder(
@@ -645,7 +807,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                             (d) => DropdownMenuItem(value: d, child: Text(d)),
                           )
                           .toList(),
-                  onChanged: (v) => setDialogState(() => selectedDept = v!),
+                  onChanged: (v) => set(() => dept = v!),
                 ),
               ],
             ),
@@ -659,9 +821,9 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
               onPressed: () async {
                 await UserService.update(
                   uuid: u.id,
-                  fullName: nameController.text,
-                  role: selectedRole,
-                  department: selectedDept,
+                  fullName: nameCtrl.text,
+                  role: role,
+                  department: dept,
                 );
                 if (context.mounted) {
                   Navigator.pop(context);
@@ -679,32 +841,80 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     );
   }
 
+  // ── DELETE USER — InviteService.deleteUser → Edge Function ────────────────
+
   void _confirmDelete(BuildContext context, Profile u) {
+    bool deleting = false;
     showDialog(
       context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Delete User'),
-        content: Text('Are you sure you want to remove ${u.fullName}?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+      barrierDismissible: false,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: const Text('Delete User'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Are you sure you want to permanently remove ${u.fullName}?',
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'This will delete their account and all access. This cannot be undone.',
+                style: TextStyle(fontSize: 12, color: AppTheme.danger),
+              ),
+            ],
           ),
-          ElevatedButton(
-            onPressed: () async {
-              await UserService.delete(u.id);
-              if (context.mounted) {
-                Navigator.pop(context);
-                _fetchUsers();
-                ScaffoldMessenger.of(
-                  context,
-                ).showSnackBar(const SnackBar(content: Text('User removed')));
-              }
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.danger),
-            child: const Text('Delete'),
-          ),
-        ],
+          actions: [
+            TextButton(
+              onPressed: deleting ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: deleting
+                  ? null
+                  : () async {
+                      set(() => deleting = true);
+                      try {
+                        await InviteService.deleteUser(u.id);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        _fetchUsers();
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                '${u.fullName} has been permanently removed.',
+                              ),
+                              backgroundColor: AppTheme.danger,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        set(() => deleting = false);
+                        if (ctx.mounted) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            SnackBar(
+                              content: Text('Failed to delete: $e'),
+                              backgroundColor: AppTheme.danger,
+                            ),
+                          );
+                        }
+                      }
+                    },
+              style: ElevatedButton.styleFrom(backgroundColor: AppTheme.danger),
+              child: deleting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('Delete Permanently'),
+            ),
+          ],
+        ),
       ),
     );
   }

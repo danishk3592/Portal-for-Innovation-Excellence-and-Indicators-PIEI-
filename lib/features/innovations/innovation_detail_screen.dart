@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../../app.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/services/auth_service.dart';
 import '../../core/services/innovation_service.dart';
@@ -22,6 +21,7 @@ class InnovationDetailScreen extends StatefulWidget {
 
 class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
   final _commentController = TextEditingController();
+  final _dialogNoteController = TextEditingController();
   bool _postingComment = false;
   bool _actionLoading = false;
 
@@ -31,6 +31,17 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
 
   // Current status — can change after approve/reject
   late String _currentStatus;
+
+  /// Admin can always action. Faculty can only action if the submitter
+  /// is a student (not themselves or another faculty).
+  bool get _canAction {
+    if (widget.role == 'admin') return true;
+    if (widget.role == 'faculty') {
+      final submitterRole = widget.submission['submitterRole'] ?? '';
+      return submitterRole == 'student';
+    }
+    return false;
+  }
 
   @override
   void initState() {
@@ -42,6 +53,7 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
   @override
   void dispose() {
     _commentController.dispose();
+    _dialogNoteController.dispose();
     super.dispose();
   }
 
@@ -100,7 +112,7 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
     }
   }
 
-  Future<void> _performAction(String action) async {
+  Future<void> _performAction(String action, {String? note}) async {
     final id = widget.innovationId;
     if (id == null) {
       _snack('Cannot update — no innovation ID available');
@@ -119,6 +131,7 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
       await InnovationService.updateStatus(
         innovationId: id,
         status: newStatus,
+        reviewNote: note?.isEmpty == true ? null : note,
         reviewerUuid: uid,
       );
       setState(
@@ -176,8 +189,10 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
             onPressed: _actionLoading
                 ? null
                 : () {
+                    final note = _dialogNoteController.text.trim();
+                    _dialogNoteController.clear();
                     Navigator.pop(context);
-                    _performAction(action);
+                    _performAction(action, note: note.isEmpty ? null : note);
                   },
             child: Text(action),
           ),
@@ -248,8 +263,7 @@ class _InnovationDetailScreenState extends State<InnovationDetailScreen> {
                             label: s['department'] ?? 'Engineering',
                             color: AppTheme.accent,
                           ),
-                          if (widget.role == 'admin' ||
-                              widget.role == 'faculty') ...[
+                          if (_canAction) ...[
                             OutlinedButton.icon(
                               onPressed: _actionLoading
                                   ? null

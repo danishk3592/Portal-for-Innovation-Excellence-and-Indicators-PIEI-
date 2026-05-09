@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
-import '../../app.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/models/models.dart';
 import '../../core/services/auth_service.dart';
+import '../../core/services/innovation_service.dart';
 import '../../core/services/report_service.dart';
 import '../../core/services/user_service.dart';
 import '../../widgets/common/app_layout.dart';
+import 'package:fl_chart/fl_chart.dart';
+import '../../app.dart';
+import 'dart:convert';
+// ignore: avoid_web_libraries_in_flutter
+import 'dart:html' as html;
 
 class ReportsScreen extends StatefulWidget {
   final String role;
@@ -39,6 +44,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
   bool _isGenerating = false;
   bool _isPreviewing = false;
 
+  // ── Chart state (real data from DB) ──────────────────────────────────────
+  // List of (monthLabel, count) sorted oldest → newest, last 6 months
+  List<_MonthPoint> _chartPoints = [];
+  bool _chartLoading = true;
+
   List<String> get reportTypes {
     if (widget.role == 'admin') {
       return [
@@ -70,11 +80,122 @@ class _ReportsScreenState extends State<ReportsScreen> {
         .toList();
   }
 
+  Widget _buildMiniLineChart(TC t) {
+    if (_chartLoading) {
+      return Center(
+        child: CircularProgressIndicator(color: t.primary, strokeWidth: 2),
+      );
+    }
+
+    if (_chartPoints.isEmpty) {
+      return Center(
+        child: Text(
+          'No submission data yet',
+          style: TextStyle(color: t.muted, fontSize: 12),
+        ),
+      );
+    }
+
+    final isDark = ThemeNotifier.isDark(context);
+
+    // Build FlSpots from real data
+    final spots = _chartPoints
+        .asMap()
+        .entries
+        .map((e) => FlSpot(e.key.toDouble(), e.value.count.toDouble()))
+        .toList();
+
+    // Y-axis ceiling: highest count + small padding
+    final maxY =
+        (_chartPoints.map((p) => p.count).reduce((a, b) => a > b ? a : b) + 2)
+            .toDouble();
+
+    return LineChart(
+      LineChartData(
+        gridData: FlGridData(
+          show: true,
+          drawVerticalLine: false,
+          getDrawingHorizontalLine: (_) => FlLine(color: t.div, strokeWidth: 1),
+        ),
+        titlesData: FlTitlesData(
+          leftTitles: const AxisTitles(
+            sideTitles: SideTitles(showTitles: false),
+          ),
+          rightTitles: const AxisTitles(
+            sideTitles: SideTitles(showTitles: false),
+          ),
+          topTitles: const AxisTitles(
+            sideTitles: SideTitles(showTitles: false),
+          ),
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 18,
+              getTitlesWidget: (value, _) {
+                final i = value.toInt();
+                if (i < 0 || i >= _chartPoints.length) return const SizedBox();
+                return Text(
+                  _chartPoints[i].label,
+                  style: TextStyle(fontSize: 9, color: t.muted),
+                );
+              },
+            ),
+          ),
+        ),
+        borderData: FlBorderData(show: false),
+        lineTouchData: LineTouchData(
+          touchTooltipData: LineTouchTooltipData(
+            getTooltipItems: (spots) => spots.map((s) {
+              final i = s.x.toInt();
+              final label = i < _chartPoints.length
+                  ? _chartPoints[i].label
+                  : '';
+              return LineTooltipItem(
+                '$label\n${s.y.toInt()} submissions',
+                TextStyle(
+                  color: isDark ? AppTheme.darkText : Colors.white,
+                  fontSize: 11,
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        lineBarsData: [
+          LineChartBarData(
+            spots: spots,
+            isCurved: true,
+            color: AppTheme.primary,
+            barWidth: 2.5,
+            isStrokeCapRound: true,
+            dotData: FlDotData(
+              show: true,
+              getDotPainter: (_, _, _, _) => FlDotCirclePainter(
+                radius: 3,
+                color: AppTheme.primary,
+                strokeWidth: 1.5,
+                strokeColor: isDark ? AppTheme.darkCard : Colors.white,
+              ),
+            ),
+            belowBarData: BarAreaData(
+              show: true,
+              color: AppTheme.primary.withOpacity(0.08),
+            ),
+          ),
+        ],
+        minX: 0,
+        maxX: (_chartPoints.length - 1).toDouble(),
+        minY: 0,
+        maxY: maxY,
+      ),
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     selectedReportType = reportTypes.first;
     _loadReports();
+    _loadChartData();
     if (widget.role == 'admin') _loadProfiles();
   }
 
@@ -117,17 +238,90 @@ class _ReportsScreenState extends State<ReportsScreen> {
     } catch (_) {}
   }
 
+  Future<void> _loadChartData() async {
+    setState(() => _chartLoading = true);
+    try {
+      final uid = AuthService.currentUserId;
+      final profile = uid != null ? await AuthService.getMyProfile() : null;
+
+      // Map dropdown label → number of months to look back
+      final monthsBack = switch (selectedDateRange) {
+        'Last 30 Days' => 1,
+        'Last 3 Months' => 3,
+        'Last 6 Months' => 6,
+        'This Year' => 12,
+        _ => 6, // default / Custom Range
+      };
+
+      Map<String, int> rawCounts;
+      if (widget.role == 'admin') {
+        rawCounts = await InnovationService.fetchMonthlyCount(
+          monthsBack: monthsBack,
+        );
+      } else if (widget.role == 'faculty' && profile?.department != null) {
+        rawCounts = await InnovationService.fetchMonthlyCount(
+          monthsBack: monthsBack,
+          department: profile!.department,
+        );
+      } else if (widget.role == 'student' && uid != null) {
+        rawCounts = await InnovationService.fetchMonthlyCount(
+          monthsBack: monthsBack,
+          submittedByUuid: uid,
+        );
+      } else {
+        rawCounts = {};
+      }
+
+      // Build a complete slot list (fill 0 for months with no submissions)
+      final now = DateTime.now();
+      const abbrev = [
+        'Jan',
+        'Feb',
+        'Mar',
+        'Apr',
+        'May',
+        'Jun',
+        'Jul',
+        'Aug',
+        'Sep',
+        'Oct',
+        'Nov',
+        'Dec',
+      ];
+      final points = <_MonthPoint>[];
+
+      for (int i = monthsBack - 1; i >= 0; i--) {
+        final dt = DateTime(now.year, now.month - i, 1);
+        final key = '${dt.year}-${dt.month.toString().padLeft(2, '0')}';
+        // For "Last 30 Days" show week labels; otherwise month abbreviation
+        points.add(
+          _MonthPoint(label: abbrev[dt.month - 1], count: rawCounts[key] ?? 0),
+        );
+      }
+
+      if (mounted) {
+        setState(() {
+          _chartPoints = points;
+          _chartLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _chartLoading = false);
+    }
+  }
+
   // ── Actions ───────────────────────────────────────────────────────────────
 
   void _onPreviewReport() {
     setState(() => _isPreviewing = true);
-    Future.delayed(const Duration(milliseconds: 800), () {
+    Future.delayed(const Duration(milliseconds: 400), () {
       if (!mounted) return;
       setState(() => _isPreviewing = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Preview ready: $selectedReportType'),
+          content: Text('Preview updated for "$selectedReportType"'),
           backgroundColor: AppTheme.primary,
+          duration: const Duration(seconds: 2),
         ),
       );
     });
@@ -148,6 +342,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     setState(() => _isGenerating = true);
     try {
+      // 1. Save to DB as Ready
       final created = await ReportService.create(
         name: selectedReportType,
         reportType: selectedReportType,
@@ -162,20 +357,33 @@ class _ReportsScreenState extends State<ReportsScreen> {
         scopeRole: widget.role,
         generatedByUuid: uid,
       );
-
-      // Simulate processing → ready after 2 s
-      await Future.delayed(const Duration(seconds: 2));
-      if (!mounted) return;
-
       await ReportService.markReady(reportId: created.reportId!, fileUrl: '');
-
       await _loadReports();
+
+      // 2. Open browser print dialog (Save as PDF)
+      _printReportHtml(
+        title: selectedReportType,
+        dateRange: selectedDateRange,
+        role: widget.role,
+        metrics: {
+          if (growthRate)
+            'Growth Rate':
+                '${_chartPoints.isNotEmpty ? _chartPoints.last.count : 0} this month',
+          if (kpiSummary) 'KPI Summary': 'See trend chart',
+          if (rawData) 'Raw Data': 'Available on request',
+          if (trendComparison)
+            'Trend Comparison': '${_chartPoints.length} months of data',
+        },
+        chartPoints: _chartPoints,
+        todayLabel: _todayLabel(),
+      );
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('"$selectedReportType" generated successfully!'),
+            content: Text('"$selectedReportType" saved! Print dialog opened.'),
             backgroundColor: AppTheme.accent,
+            duration: const Duration(seconds: 3),
           ),
         );
       }
@@ -246,15 +454,30 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final uid = AuthService.currentUserId;
     if (uid == null) return;
     try {
+      // Save cert record to DB
       await CertificateService.create(
         recipientId: _certRecipientId!,
         awardType: _certAwardType,
         issuedBy: uid,
       );
+
+      // Find recipient name for the certificate
+      final recipient = _allProfiles.firstWhere(
+        (p) => p.id == _certRecipientId,
+        orElse: () => Profile(id: _certRecipientId!, fullName: 'Recipient'),
+      );
+
+      // Open styled certificate in browser print dialog
+      _printCertificateHtml(
+        recipientName: recipient.fullName ?? 'Recipient',
+        awardType: _certAwardType,
+        todayLabel: _todayLabel(),
+      );
+
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Certificate "$_certAwardType" issued successfully!'),
+            content: Text('Certificate issued & print dialog opened!'),
             backgroundColor: AppTheme.accent,
           ),
         );
@@ -269,6 +492,133 @@ class _ReportsScreenState extends State<ReportsScreen> {
         );
       }
     }
+  }
+
+  void _printReportHtml({
+    required String title,
+    required String dateRange,
+    required String role,
+    required Map<String, String> metrics,
+    required List<_MonthPoint> chartPoints,
+    required String todayLabel,
+  }) {
+    final metricsRows = metrics.entries
+        .map(
+          (e) =>
+              '<tr>'
+              '<td style="padding:8px 16px;border-bottom:1px solid #e5e7eb;font-weight:600;font-size:13px">${e.key}</td>'
+              '<td style="padding:8px 16px;border-bottom:1px solid #e5e7eb;font-size:13px">${e.value}</td>'
+              '</tr>',
+        )
+        .join();
+
+    final maxCount = chartPoints.isEmpty
+        ? 1
+        : chartPoints.map((p) => p.count).reduce((a, b) => a > b ? a : b);
+
+    final bars = chartPoints.map((p) {
+      final pct = maxCount > 0 ? (p.count / maxCount * 100).round() : 0;
+      return '<div style="display:flex;align-items:flex-end;flex-direction:column;'
+          'gap:4px;flex:1;text-align:center">'
+          '<div style="background:#1e3a8a;border-radius:4px 4px 0 0;width:100%;'
+          'height:${pct}px;min-height:4px"></div>'
+          '<span style="font-size:11px;color:#6b7280">${p.label}</span>'
+          '<span style="font-size:11px;font-weight:600">${p.count}</span>'
+          '</div>';
+    }).join();
+
+    final roleLabel = role[0].toUpperCase() + role.substring(1);
+    final reportId =
+        '#IEP-${DateTime.now().millisecondsSinceEpoch.toString().substring(7)}';
+
+    final htmlContent =
+        '<!DOCTYPE html><html><head><meta charset="UTF-8">'
+        '<title>$title</title>'
+        '<style>'
+        '@page{margin:2cm}'
+        'body{font-family:-apple-system,sans-serif;color:#111827;margin:0;padding:0}'
+        '.header{background:#1e3a8a;color:white;padding:32px 40px}'
+        '.header h1{margin:0 0 4px;font-size:22px}'
+        '.header p{margin:0;font-size:13px;opacity:.8}'
+        '.body{padding:32px 40px}'
+        '.meta{display:flex;gap:32px;margin-bottom:24px}'
+        '.meta-item label{font-size:10px;text-transform:uppercase;color:#6b7280;font-weight:600;display:block}'
+        '.meta-item p{margin:4px 0 0;font-size:14px;font-weight:600}'
+        'table{width:100%;border-collapse:collapse;margin-bottom:24px}'
+        'th{background:#f9fafb;text-align:left;padding:10px 16px;font-size:11px;text-transform:uppercase;color:#6b7280}'
+        '.chart{display:flex;align-items:flex-end;gap:8px;height:120px;'
+        'border-bottom:2px solid #e5e7eb;padding-bottom:8px;margin-bottom:24px}'
+        '.footer{border-top:1px solid #e5e7eb;padding-top:16px;font-size:11px;color:#9ca3af;text-align:center}'
+        '@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}'
+        '</style></head><body>'
+        '<div class="header"><h1>$title</h1>'
+        '<p>Innovation Excellence Portal &nbsp;·&nbsp; Generated $todayLabel</p></div>'
+        '<div class="body">'
+        '<div class="meta">'
+        '<div class="meta-item"><label>Report Type</label><p>$title</p></div>'
+        '<div class="meta-item"><label>Date Range</label><p>$dateRange</p></div>'
+        '<div class="meta-item"><label>Scope</label><p>$roleLabel</p></div>'
+        '<div class="meta-item"><label>Report ID</label><p>$reportId</p></div>'
+        '</div>'
+        '<h3 style="margin:0 0 12px;font-size:14px">Selected Metrics</h3>'
+        '<table><tr><th>Metric</th><th>Value</th></tr>$metricsRows</table>'
+        '<h3 style="margin:0 0 12px;font-size:14px">Submission Trend</h3>'
+        '<div class="chart">$bars</div>'
+        '<div class="footer">Confidential &nbsp;·&nbsp; Innovation Excellence Portal &nbsp;·&nbsp; $todayLabel</div>'
+        '</div>'
+        '<script>window.onload=function(){window.print();}</script>'
+        '</body></html>';
+
+    final encoded = base64Encode(utf8.encode(htmlContent));
+    html.window.open('data:text/html;base64,$encoded', '_blank');
+  }
+
+  void _printCertificateHtml({
+    required String recipientName,
+    required String awardType,
+    required String todayLabel,
+  }) {
+    final htmlContent =
+        '<!DOCTYPE html><html><head><meta charset="UTF-8">'
+        '<title>Certificate of $awardType</title>'
+        '<style>'
+        '@page{margin:1.5cm;size:landscape}'
+        'body{font-family:Georgia,serif;margin:0;padding:0;'
+        'background:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh}'
+        '.cert{border:12px solid #1e3a8a;padding:60px 80px;text-align:center;max-width:800px;width:100%}'
+        '.logo{font-size:13px;letter-spacing:3px;text-transform:uppercase;color:#6b7280;margin-bottom:8px}'
+        '.org{font-size:22px;font-weight:bold;color:#1e3a8a;margin-bottom:32px}'
+        '.presents{font-size:14px;color:#6b7280;margin-bottom:8px}'
+        '.cert-title{font-size:36px;color:#1e3a8a;margin-bottom:24px;font-style:italic}'
+        '.to{font-size:14px;color:#6b7280;margin-bottom:8px}'
+        '.name{font-size:42px;color:#111827;border-bottom:2px solid #1e3a8a;'
+        'display:inline-block;padding:0 40px;margin-bottom:24px}'
+        '.desc{font-size:14px;color:#374151;max-width:500px;margin:0 auto 32px;line-height:1.8}'
+        '.footer{display:flex;justify-content:space-between;margin-top:40px}'
+        '.sig{text-align:center}'
+        '.sig-line{border-top:1px solid #374151;width:180px;margin:0 auto 6px}'
+        '.sig-label{font-size:11px;color:#6b7280}'
+        '@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}'
+        '</style></head><body>'
+        '<div class="cert">'
+        '<div class="logo">Innovation Excellence Portal</div>'
+        '<div class="org">Certificate of Achievement</div>'
+        '<div class="presents">This is to certify that</div>'
+        '<div class="name">$recipientName</div>'
+        '<div class="cert-title">$awardType</div>'
+        '<div class="desc">has demonstrated exceptional commitment to innovation, '
+        'research excellence, and academic achievement at our institution.</div>'
+        '<div class="footer">'
+        '<div class="sig"><div class="sig-line"></div><div class="sig-label">Date: $todayLabel</div></div>'
+        '<div class="sig"><div class="sig-line"></div><div class="sig-label">Administrator Signature</div></div>'
+        '<div class="sig"><div class="sig-line"></div><div class="sig-label">Dean\'s Signature</div></div>'
+        '</div>'
+        '</div>'
+        '<script>window.onload=function(){window.print();}</script>'
+        '</body></html>';
+
+    final encoded = base64Encode(utf8.encode(htmlContent));
+    html.window.open('data:text/html;base64,$encoded', '_blank');
   }
 
   String _todayLabel() {
@@ -368,7 +718,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   context,
                   'Report Type',
                   DropdownButtonFormField<String>(
-                    value: selectedReportType,
+                    initialValue: selectedReportType,
                     dropdownColor: t.card,
                     style: TextStyle(fontSize: 13, color: t.text),
                     decoration: _inputDec(t),
@@ -393,7 +743,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   context,
                   'Date Range',
                   DropdownButtonFormField<String>(
-                    value: selectedDateRange,
+                    initialValue: selectedDateRange,
                     dropdownColor: t.card,
                     style: TextStyle(fontSize: 13, color: t.text),
                     decoration: _inputDec(t),
@@ -415,7 +765,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
                               ),
                             )
                             .toList(),
-                    onChanged: (v) => setState(() => selectedDateRange = v!),
+                    onChanged: (v) {
+                      setState(() => selectedDateRange = v!);
+                      _loadChartData();
+                    },
                   ),
                 ),
               ),
@@ -660,19 +1013,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Container(
-                  height: 80,
-                  decoration: BoxDecoration(
-                    color: t.div.withOpacity(0.5),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Center(
-                    child: Text(
-                      'Chart available after data integration',
-                      style: TextStyle(color: t.muted, fontSize: 12),
-                    ),
-                  ),
-                ),
+                SizedBox(height: 100, child: _buildMiniLineChart(t)),
               ],
             ),
           ),
@@ -954,7 +1295,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   context,
                   'Select User / Recipient',
                   DropdownButtonFormField<String>(
-                    value: _certRecipientId,
+                    initialValue: _certRecipientId,
                     dropdownColor: t.card,
                     style: TextStyle(fontSize: 13, color: t.text),
                     decoration: _inputDec(t),
@@ -984,7 +1325,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   context,
                   'Award Type',
                   DropdownButtonFormField<String>(
-                    value: _certAwardType,
+                    initialValue: _certAwardType,
                     dropdownColor: t.card,
                     style: TextStyle(fontSize: 13, color: t.text),
                     decoration: _inputDec(t),
@@ -1069,6 +1410,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
     label,
     style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: t.muted),
   );
+}
+
+// ── Data class for chart points ────────────────────────────────────────────
+
+class _MonthPoint {
+  final String label; // e.g. 'Jan', 'Feb'
+  final int count; // number of submissions that month
+  const _MonthPoint({required this.label, required this.count});
 }
 
 // ── Helper widgets ────────────────────────────────────────────────────────────

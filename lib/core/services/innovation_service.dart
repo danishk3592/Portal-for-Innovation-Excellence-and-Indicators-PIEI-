@@ -11,11 +11,13 @@ class InnovationService {
     String? type,
   }) async {
     print('Current user: ${Supabase.instance.client.auth.currentUser?.id}');
-    var query = sb.from('innovations').select('*, profiles(full_name)');
-    if (status != null && status != 'All Status')
+    var query = sb.from('innovations').select('*, profiles(full_name, role)');
+    if (status != null && status != 'All Status') {
       query = query.eq('status', status);
-    if (department != null && department != 'All Departments')
+    }
+    if (department != null && department != 'All Departments') {
       query = query.eq('department', department);
+    }
     if (type != null && type != 'All Types') query = query.eq('type', type);
     final data = await query.order('created_at', ascending: false);
     return data.map((r) => Innovation.fromMap(r)).toList();
@@ -24,7 +26,7 @@ class InnovationService {
   static Future<List<Innovation>> fetchMine(String userUuid) async {
     final data = await sb
         .from('innovations')
-        .select('*, profiles(full_name)')
+        .select('*, profiles(full_name, role)')
         .eq('submitted_by', userUuid)
         .order('created_at', ascending: false);
     return data.map((r) => Innovation.fromMap(r)).toList();
@@ -33,7 +35,7 @@ class InnovationService {
   static Future<List<Innovation>> fetchByDept(String department) async {
     final data = await sb
         .from('innovations')
-        .select('*, profiles(full_name)')
+        .select('*, profiles(full_name, role)')
         .eq('department', department)
         .order('created_at', ascending: false);
     return data.map((r) => Innovation.fromMap(r)).toList();
@@ -120,7 +122,7 @@ class InnovationService {
       'reviewer_id': 0, // legacy int column — keep 0
       'reviewer_uuid': reviewerUuid,
       'feedback': feedback,
-      if (score != null) 'score': score,
+      'score': ?score,
       'reviewed_at': DateTime.now().toIso8601String(),
     });
   }
@@ -134,15 +136,57 @@ class InnovationService {
   // ── Stats ─────────────────────────────────────────────────────────────────
 
   static Future<Map<String, int>> fetchStatusCounts({
+    String? submittedByUuid,
     String? department,
   }) async {
     var query = sb.from('innovations').select('status');
     if (department != null) query = query.eq('department', department);
+    if (submittedByUuid != null)
+      query = query.eq('submitted_by', submittedByUuid);
     final data = await query as List<dynamic>;
     final counts = <String, int>{};
     for (final row in data) {
       final s = (row as Map<String, dynamic>)['status'] as String;
       counts[s] = (counts[s] ?? 0) + 1;
+    }
+    return counts;
+  }
+
+  /// Returns a map of { 'YYYY-MM' → count } for submissions in the last
+  /// [monthsBack] months. Optionally scoped to a department or a user uuid.
+  ///
+  /// Example result: { '2024-10': 3, '2024-11': 7, '2025-01': 2 }
+  static Future<Map<String, int>> fetchMonthlyCount({
+    int monthsBack = 6,
+    String? department,
+    String? submittedByUuid,
+  }) async {
+    // Calculate the cutoff date
+    final cutoff = DateTime.now()
+        .subtract(Duration(days: monthsBack * 30))
+        .toIso8601String();
+
+    var query = sb
+        .from('innovations')
+        .select('created_at')
+        .gte('created_at', cutoff);
+
+    if (department != null) query = query.eq('department', department);
+    if (submittedByUuid != null) {
+      query = query.eq('submitted_by', submittedByUuid);
+    }
+
+    final data = await query as List<dynamic>;
+
+    // Bucket by 'YYYY-MM'
+    final counts = <String, int>{};
+    for (final row in data) {
+      final raw = (row as Map<String, dynamic>)['created_at'];
+      if (raw == null) continue;
+      final dt = DateTime.tryParse(raw.toString());
+      if (dt == null) continue;
+      final key = '${dt.year}-${dt.month.toString().padLeft(2, '0')}';
+      counts[key] = (counts[key] ?? 0) + 1;
     }
     return counts;
   }

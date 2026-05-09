@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '../../app.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/models/models.dart';
 import '../../core/services/auth_service.dart';
@@ -183,7 +182,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                           children: [
                             _label(context, 'Innovation Type *'),
                             DropdownButtonFormField<String>(
-                              value: _selectedType,
+                              initialValue: _selectedType,
                               dropdownColor: t.card,
                               style: TextStyle(color: t.text, fontSize: 13),
                               hint: Text(
@@ -213,7 +212,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                           children: [
                             _label(context, 'Department *'),
                             DropdownButtonFormField<String>(
-                              value: _selectedDept,
+                              initialValue: _selectedDept,
                               dropdownColor: t.card,
                               style: TextStyle(color: t.text, fontSize: 13),
                               hint: Text(
@@ -471,7 +470,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                     ),
                 ],
               ),
-              if (trailing != null) trailing,
+              ?trailing,
             ],
           ),
           const SizedBox(height: 16),

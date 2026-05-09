@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
-import '../../app.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/models/models.dart';
 import '../../core/services/auth_service.dart';
@@ -47,17 +46,19 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
         final uid = AuthService.currentUserId;
         data = uid != null ? await InnovationService.fetchMine(uid) : [];
       }
-      if (mounted)
+      if (mounted) {
         setState(() {
           _innovations = data;
           _isLoading = false;
         });
+      }
     } catch (e) {
-      if (mounted)
+      if (mounted) {
         setState(() {
           _error = e.toString();
           _isLoading = false;
         });
+      }
     }
   }
 
@@ -265,11 +266,12 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
           onPressed: _fetchData,
         ),
         const SizedBox(width: 4),
-        ElevatedButton.icon(
-          onPressed: () => context.go('/innovations/add', extra: widget.role),
-          icon: const Icon(Icons.add, size: 14),
-          label: const Text('Add Innovation', style: TextStyle(fontSize: 12)),
-        ),
+        if (widget.role != 'admin')
+          ElevatedButton.icon(
+            onPressed: () => context.go('/innovations/add', extra: widget.role),
+            icon: const Icon(Icons.add, size: 14),
+            label: const Text('Add Innovation', style: TextStyle(fontSize: 12)),
+          ),
       ],
     );
   }
@@ -531,12 +533,15 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
         extra: {
           'submission': {
             'title': s.title,
+            'description': s.description ?? '',
             'id': '#INV-${s.innovationId}',
             'type': s.type ?? 'Research',
             'department': s.department ?? '',
             'date': s.createdAt?.toString().substring(0, 10) ?? '',
             'funding': '\$${s.fundingAmount.toStringAsFixed(0)}',
             'status': status[0].toUpperCase() + status.substring(1),
+            'submittedBy': s.submittedBy ?? '',
+            'submitterRole': s.submitterRole ?? '',
           },
           'role': widget.role,
           'innovationId': s.innovationId,
@@ -598,7 +603,7 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
             Expanded(
               flex: 2,
               child: Text(
-                s.submittedBy ?? 'Unknown',
+                s.submitterName ?? s.submittedBy?.substring(0, 8) ?? 'Unknown',
                 style: TextStyle(fontSize: 13, color: t.text),
                 overflow: TextOverflow.ellipsis,
                 maxLines: 1,
@@ -625,8 +630,8 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
                       color: t.primary,
                       fontWeight: FontWeight.w500,
                     ),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
+                    softWrap: true,
+                    maxLines: 2,
                   ),
                 ),
               ),
@@ -702,6 +707,7 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
                       extra: {
                         'submission': {
                           'title': s.title,
+                          'description': s.description ?? '',
                           'id': '#INV-${s.innovationId}',
                           'type': s.type ?? 'Research',
                           'department': s.department ?? '',
@@ -710,6 +716,8 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
                           'funding': '\$${s.fundingAmount.toStringAsFixed(0)}',
                           'status':
                               status[0].toUpperCase() + status.substring(1),
+                          'submittedBy': s.submittedBy ?? '',
+                          'submitterRole': s.submitterRole ?? '',
                         },
                         'role': widget.role,
                         'innovationId': s.innovationId,
@@ -721,7 +729,10 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
                     _actionIcon(
                       icon: Icons.edit_outlined,
                       tooltip: 'Edit',
-                      onTap: () {},
+                      onTap: () => context.go(
+                        '/innovations/add',
+                        extra: {'role': widget.role, 'innovation': s},
+                      ),
                     ),
 
                   if (widget.role == 'admin')
