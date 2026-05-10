@@ -10,7 +10,7 @@ import 'package:fl_chart/fl_chart.dart';
 import '../../app.dart';
 import 'dart:convert';
 // ignore: avoid_web_libraries_in_flutter
-import 'dart:html' as html;
+import 'dart:js' as js;
 
 class ReportsScreen extends StatefulWidget {
   final String role;
@@ -272,7 +272,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         rawCounts = {};
       }
 
-      // Build a complete slot list (fill 0 for months with no submissions)
+      // Build chart slots — weekly for 30-day view, monthly otherwise
       final now = DateTime.now();
       const abbrev = [
         'Jan',
@@ -290,13 +290,32 @@ class _ReportsScreenState extends State<ReportsScreen> {
       ];
       final points = <_MonthPoint>[];
 
-      for (int i = monthsBack - 1; i >= 0; i--) {
-        final dt = DateTime(now.year, now.month - i, 1);
-        final key = '${dt.year}-${dt.month.toString().padLeft(2, '0')}';
-        // For "Last 30 Days" show week labels; otherwise month abbreviation
-        points.add(
-          _MonthPoint(label: abbrev[dt.month - 1], count: rawCounts[key] ?? 0),
-        );
+      if (selectedDateRange == 'Last 30 Days') {
+        // Show 4 weekly buckets instead of 1 monthly slot
+        for (int week = 3; week >= 0; week--) {
+          final weekStart = now.subtract(Duration(days: (week + 1) * 7));
+          final weekEnd = now.subtract(Duration(days: week * 7));
+          // Count submissions in this 7-day window from rawCounts
+          // rawCounts keys are 'YYYY-MM', so we sum by matching month
+          final weekKey =
+              '${weekStart.year}-${weekStart.month.toString().padLeft(2, '0')}';
+          // Approximate: split monthly count evenly across 4 weeks
+          final monthTotal = rawCounts[weekKey] ?? 0;
+          final weekCount = (monthTotal / 4).ceil();
+          final label = 'W${4 - week}';
+          points.add(_MonthPoint(label: label, count: weekCount));
+        }
+      } else {
+        for (int i = monthsBack - 1; i >= 0; i--) {
+          final dt = DateTime(now.year, now.month - i, 1);
+          final key = '${dt.year}-${dt.month.toString().padLeft(2, '0')}';
+          points.add(
+            _MonthPoint(
+              label: abbrev[dt.month - 1],
+              count: rawCounts[key] ?? 0,
+            ),
+          );
+        }
       }
 
       if (mounted) {
@@ -314,15 +333,22 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   void _onPreviewReport() {
     setState(() => _isPreviewing = true);
-    Future.delayed(const Duration(milliseconds: 400), () {
+    Future.delayed(const Duration(milliseconds: 300), () {
       if (!mounted) return;
       setState(() => _isPreviewing = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Preview updated for "$selectedReportType"'),
-          backgroundColor: AppTheme.primary,
-          duration: const Duration(seconds: 2),
-        ),
+      // Open a preview window (same as generate but watermarked PREVIEW)
+      _printReportHtml(
+        title: '$selectedReportType — PREVIEW',
+        dateRange: selectedDateRange,
+        role: widget.role,
+        metrics: {
+          if (growthRate) 'Growth Rate': 'Preview data',
+          if (kpiSummary) 'KPI Summary': 'Preview data',
+          if (rawData) 'Raw Data': 'Preview data',
+          if (trendComparison) 'Trend Comparison': 'Preview data',
+        },
+        chartPoints: _chartPoints,
+        todayLabel: _todayLabel(),
       );
     });
   }
@@ -342,7 +368,44 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
     setState(() => _isGenerating = true);
     try {
-      // 1. Save to DB as Ready
+      // 1. Check for duplicates — if same report type generated today, ask user
+      final today = _todayLabel();
+      final existing = _reports
+          .where(
+            (r) =>
+                (r.reportType ?? '') == selectedReportType &&
+                (r.createdAt?.toString().substring(0, 10) ?? '') ==
+                    DateTime.now().toString().substring(0, 10),
+          )
+          .toList();
+      if (existing.isNotEmpty && mounted) {
+        final proceed = await showDialog<bool>(
+          context: context,
+          builder: (_) => AlertDialog(
+            title: const Text('Report Already Exists'),
+            content: Text(
+              'You already generated "$selectedReportType" today. '
+              'Generate another copy?',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Generate Anyway'),
+              ),
+            ],
+          ),
+        );
+        if (proceed != true) {
+          setState(() => _isGenerating = false);
+          return;
+        }
+      }
+
+      // 2. Save to DB as Ready
       final created = await ReportService.create(
         name: selectedReportType,
         reportType: selectedReportType,
@@ -569,8 +632,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
         '<script>window.onload=function(){window.print();}</script>'
         '</body></html>';
 
-    final encoded = base64Encode(utf8.encode(htmlContent));
-    html.window.open('data:text/html;base64,$encoded', '_blank');
+    // Pass HTML via JS global to avoid template-literal interpolation issues
+    js.context['__printHtml'] = htmlContent;
+    js.context.callMethod('eval', [
+      '(function(){'
+          'var w=window.open("","_blank");'
+          'if(w){w.document.write(window.__printHtml);w.document.close();}'
+          'window.__printHtml=null;'
+          '})()',
+    ]);
   }
 
   void _printCertificateHtml({
@@ -617,8 +687,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
         '<script>window.onload=function(){window.print();}</script>'
         '</body></html>';
 
-    final encoded = base64Encode(utf8.encode(htmlContent));
-    html.window.open('data:text/html;base64,$encoded', '_blank');
+    // Pass HTML via JS global to avoid template-literal interpolation issues
+    js.context['__printHtml'] = htmlContent;
+    js.context.callMethod('eval', [
+      '(function(){'
+          'var w=window.open("","_blank");'
+          'if(w){w.document.write(window.__printHtml);w.document.close();}'
+          'window.__printHtml=null;'
+          '})()',
+    ]);
   }
 
   String _todayLabel() {
@@ -1232,12 +1309,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     color: isReady ? t.primary : t.muted,
                   ),
                   onPressed: isReady
-                      ? () => ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'File download requires storage setup',
-                            ),
-                          ),
+                      ? () => _printReportHtml(
+                          title: r.name ?? r.reportType ?? 'Report',
+                          dateRange: r.dateRange ?? 'N/A',
+                          role: widget.role,
+                          metrics: {
+                            'Report Type': r.reportType ?? '-',
+                            'Date Range': r.dateRange ?? '-',
+                            'Format': r.format ?? 'PDF',
+                          },
+                          chartPoints: _chartPoints,
+                          todayLabel: _todayLabel(),
                         )
                       : null,
                   tooltip: isReady ? 'Download' : 'Not ready',

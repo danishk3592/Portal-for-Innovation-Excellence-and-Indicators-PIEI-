@@ -141,8 +141,9 @@ class InnovationService {
   }) async {
     var query = sb.from('innovations').select('status');
     if (department != null) query = query.eq('department', department);
-    if (submittedByUuid != null)
+    if (submittedByUuid != null) {
       query = query.eq('submitted_by', submittedByUuid);
+    }
     final data = await query as List<dynamic>;
     final counts = <String, int>{};
     for (final row in data) {
