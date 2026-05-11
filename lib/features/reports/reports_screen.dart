@@ -8,7 +8,6 @@ import '../../core/services/user_service.dart';
 import '../../widgets/common/app_layout.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../../app.dart';
-import 'dart:convert';
 // ignore: avoid_web_libraries_in_flutter
 import 'dart:js' as js;
 
@@ -407,7 +406,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
       // 2. Save to DB as Ready
       final created = await ReportService.create(
-        name: selectedReportType,
+        name: selectedReportType + ' · ' + selectedDateRange,
         reportType: selectedReportType,
         dateRange: selectedDateRange,
         format: 'PDF',
@@ -1187,7 +1186,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
             child: Row(
               children: [
                 Expanded(flex: 3, child: _hdr('REPORT NAME', t)),
-                Expanded(flex: 1, child: _hdr('TYPE', t)),
+                Expanded(flex: 1, child: _hdr('DATE RANGE', t)),
                 Expanded(child: _hdr('DATE', t)),
                 Expanded(child: _hdr('FORMAT', t)),
                 Expanded(child: _hdr('STATUS', t)),
@@ -1234,18 +1233,29 @@ class _ReportsScreenState extends State<ReportsScreen> {
         children: [
           Expanded(
             flex: 3,
-            child: Text(
-              r.name ?? r.reportType ?? 'Report',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: t.text,
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  r.reportType ?? r.name ?? 'Report',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: t.text,
+                  ),
+                ),
+                if ((r.dateRange ?? '').isNotEmpty)
+                  Text(
+                    r.dateRange!,
+                    style: TextStyle(fontSize: 11, color: t.muted),
+                  ),
+              ],
             ),
           ),
           Expanded(
             child: Text(
-              r.reportType ?? '',
+              r.dateRange ?? '',
               style: TextStyle(fontSize: 12, color: t.muted),
             ),
           ),
