@@ -353,6 +353,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   Future<void> _onGenerateReport() async {
+    // Guard: prevent any re-entry while already generating
+    if (_isGenerating) return;
+
     if (!growthRate && !kpiSummary && !rawData && !trendComparison) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -365,19 +368,25 @@ class _ReportsScreenState extends State<ReportsScreen> {
     final uid = AuthService.currentUserId;
     if (uid == null) return;
 
+    // Lock immediately — before any async work — so no second tap can enter
     setState(() => _isGenerating = true);
     try {
-      // 1. Check for duplicates — if same report type generated today, ask user
-      final today = _todayLabel();
-      final existing = _reports
+      // 1. Check for duplicates directly from DB (not stale local list)
+      final todayStr = DateTime.now().toLocal().toString().substring(0, 10);
+      final freshReports = await ReportService.fetchAll(
+        scopeRole: widget.role == 'admin' ? null : widget.role,
+      );
+      final existing = freshReports
           .where(
             (r) =>
                 (r.reportType ?? '') == selectedReportType &&
-                (r.createdAt?.toString().substring(0, 10) ?? '') ==
-                    DateTime.now().toString().substring(0, 10),
+                (r.createdAt?.toLocal().toString().substring(0, 10) ?? '') ==
+                    todayStr,
           )
           .toList();
+
       if (existing.isNotEmpty && mounted) {
+        // Show dialog while still holding the _isGenerating lock
         final proceed = await showDialog<bool>(
           context: context,
           builder: (_) => AlertDialog(
@@ -399,14 +408,15 @@ class _ReportsScreenState extends State<ReportsScreen> {
           ),
         );
         if (proceed != true) {
-          setState(() => _isGenerating = false);
+          // User cancelled — unlock and bail out; do NOT generate
+          if (mounted) setState(() => _isGenerating = false);
           return;
         }
       }
 
-      // 2. Save to DB as Ready
+      // 2. Save to DB as Processing, then immediately mark Ready
       final created = await ReportService.create(
-        name: selectedReportType + ' · ' + selectedDateRange,
+        name: '$selectedReportType · $selectedDateRange',
         reportType: selectedReportType,
         dateRange: selectedDateRange,
         format: 'PDF',
@@ -420,9 +430,11 @@ class _ReportsScreenState extends State<ReportsScreen> {
         generatedByUuid: uid,
       );
       await ReportService.markReady(reportId: created.reportId!, fileUrl: '');
+
+      // 3. Refresh local list from DB so UI reflects the new record
       await _loadReports();
 
-      // 2. Open browser print dialog (Save as PDF)
+      // 4. Open browser print dialog (Save as PDF)
       _printReportHtml(
         title: selectedReportType,
         dateRange: selectedDateRange,
@@ -459,6 +471,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         );
       }
     } finally {
+      // Always unlock — runs even if an exception was thrown
       if (mounted) setState(() => _isGenerating = false);
     }
   }
@@ -631,13 +644,24 @@ class _ReportsScreenState extends State<ReportsScreen> {
         '<script>window.onload=function(){window.print();}</script>'
         '</body></html>';
 
-    // Pass HTML via JS global to avoid template-literal interpolation issues
+    // Use Blob URL + hidden iframe to print without popup blocker issues
     js.context['__printHtml'] = htmlContent;
     js.context.callMethod('eval', [
       '(function(){'
-          'var w=window.open("","_blank");'
-          'if(w){w.document.write(window.__printHtml);w.document.close();}'
-          'window.__printHtml=null;'
+          '  var blob=new Blob([window.__printHtml],{type:"text/html"});'
+          '  var url=URL.createObjectURL(blob);'
+          '  var iframe=document.createElement("iframe");'
+          '  iframe.style.display="none";'
+          '  iframe.src=url;'
+          '  document.body.appendChild(iframe);'
+          '  iframe.onload=function(){'
+          '    iframe.contentWindow.print();'
+          '    setTimeout(function(){'
+          '      document.body.removeChild(iframe);'
+          '      URL.revokeObjectURL(url);'
+          '    },1000);'
+          '  };'
+          '  window.__printHtml=null;'
           '})()',
     ]);
   }
@@ -686,13 +710,24 @@ class _ReportsScreenState extends State<ReportsScreen> {
         '<script>window.onload=function(){window.print();}</script>'
         '</body></html>';
 
-    // Pass HTML via JS global to avoid template-literal interpolation issues
+    // Use Blob URL + hidden iframe to print without popup blocker issues
     js.context['__printHtml'] = htmlContent;
     js.context.callMethod('eval', [
       '(function(){'
-          'var w=window.open("","_blank");'
-          'if(w){w.document.write(window.__printHtml);w.document.close();}'
-          'window.__printHtml=null;'
+          '  var blob=new Blob([window.__printHtml],{type:"text/html"});'
+          '  var url=URL.createObjectURL(blob);'
+          '  var iframe=document.createElement("iframe");'
+          '  iframe.style.display="none";'
+          '  iframe.src=url;'
+          '  document.body.appendChild(iframe);'
+          '  iframe.onload=function(){'
+          '    iframe.contentWindow.print();'
+          '    setTimeout(function(){'
+          '      document.body.removeChild(iframe);'
+          '      URL.revokeObjectURL(url);'
+          '    },1000);'
+          '  };'
+          '  window.__printHtml=null;'
           '})()',
     ]);
   }

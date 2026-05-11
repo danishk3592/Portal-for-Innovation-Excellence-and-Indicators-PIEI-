@@ -6,6 +6,8 @@ import '../../core/services/auth_service.dart';
 import '../../core/services/innovation_service.dart';
 import '../../core/services/leaderboard_service.dart';
 import '../../widgets/common/app_layout.dart';
+// ignore: avoid_web_libraries_in_flutter
+import 'dart:js' as js;
 
 class AnalyticsScreen extends StatefulWidget {
   final String role;
@@ -194,6 +196,128 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
         });
       }
     }
+  }
+
+  // ── Export ─────────────────────────────────────────────────────────────────
+
+  String _todayLabel() {
+    final now = DateTime.now();
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${months[now.month - 1]} ${now.day}, ${now.year}';
+  }
+
+  void _exportAnalytics() {
+    final roleLabel = widget.role[0].toUpperCase() + widget.role.substring(1);
+
+    // Dept table rows
+    final deptRows = _deptBars.map((d) {
+      final color = (d['color'] as Color).value
+          .toRadixString(16)
+          .padLeft(8, '0');
+      final hex = '#${color.substring(2)}';
+      final pct = ((d['pct'] as double) * 100).toStringAsFixed(1);
+      return '<tr>'
+          '<td style="padding:8px 16px;border-bottom:1px solid #e5e7eb">${d['name']}</td>'
+          '<td style="padding:8px 16px;border-bottom:1px solid #e5e7eb;text-align:center">'
+          '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:$hex;margin-right:6px"></span>'
+          '${d['pts']} submissions</td>'
+          '<td style="padding:8px 16px;border-bottom:1px solid #e5e7eb;text-align:center">$pct%</td>'
+          '</tr>';
+    }).join();
+
+    // Monthly trend bars
+    final maxTrend = _monthlyTrend.isEmpty
+        ? 1
+        : _monthlyTrend.reduce((a, b) => a > b ? a : b);
+    final trendBars = List.generate(6, (i) {
+      final label = _monthLabel(5 - i);
+      final count = _monthlyTrend[i];
+      final pct = maxTrend > 0 ? (count / maxTrend * 100).round() : 0;
+      return '<div style="display:flex;flex-direction:column;align-items:center;flex:1;gap:4px">'
+          '<div style="background:#1e3a8a;border-radius:4px 4px 0 0;width:80%;height:${pct}px;min-height:4px"></div>'
+          '<span style="font-size:11px;color:#6b7280">$label</span>'
+          '<span style="font-size:11px;font-weight:600">$count</span>'
+          '</div>';
+    }).join();
+
+    final approvedPct = _total > 0
+        ? (_approved / _total * 100).toStringAsFixed(1)
+        : '0.0';
+
+    final html =
+        '<!DOCTYPE html><html><head><meta charset="UTF-8">'
+        '<title>Analytics Export</title>'
+        '<style>'
+        '@page{margin:2cm}'
+        'body{font-family:-apple-system,sans-serif;color:#111827;margin:0;padding:0}'
+        '.header{background:#1e3a8a;color:white;padding:32px 40px}'
+        '.header h1{margin:0 0 4px;font-size:22px}'
+        '.header p{margin:0;font-size:13px;opacity:.8}'
+        '.body{padding:32px 40px}'
+        '.kpi-row{display:flex;gap:16px;margin-bottom:28px}'
+        '.kpi{flex:1;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:16px;text-align:center}'
+        '.kpi .val{font-size:28px;font-weight:700;color:#1e3a8a}'
+        '.kpi .lbl{font-size:12px;color:#6b7280;margin-top:4px}'
+        'h3{font-size:14px;margin:0 0 12px}'
+        'table{width:100%;border-collapse:collapse;margin-bottom:28px}'
+        'th{background:#f9fafb;text-align:left;padding:10px 16px;font-size:11px;text-transform:uppercase;color:#6b7280}'
+        '.trend{display:flex;align-items:flex-end;gap:8px;height:120px;border-bottom:2px solid #e5e7eb;padding-bottom:8px;margin-bottom:28px}'
+        '.footer{border-top:1px solid #e5e7eb;padding-top:16px;font-size:11px;color:#9ca3af;text-align:center}'
+        '@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}'
+        '</style></head><body>'
+        '<div class="header"><h1>Analytics Report — Innovation Excellence Portal</h1>'
+        '<p>Scope: $roleLabel &nbsp;·&nbsp; Exported ${_todayLabel()}</p></div>'
+        '<div class="body">'
+        '<h3>Overview</h3>'
+        '<div class="kpi-row">'
+        '<div class="kpi"><div class="val">$_total</div><div class="lbl">Total Submissions</div></div>'
+        '<div class="kpi"><div class="val" style="color:#059669">$_approved</div><div class="lbl">Approved</div></div>'
+        '<div class="kpi"><div class="val" style="color:#d97706">$_pending</div><div class="lbl">Pending</div></div>'
+        '<div class="kpi"><div class="val" style="color:#dc2626">$_rejected</div><div class="lbl">Rejected</div></div>'
+        '<div class="kpi"><div class="val" style="color:#6b7280">$_draft</div><div class="lbl">Draft</div></div>'
+        '<div class="kpi"><div class="val">$approvedPct%</div><div class="lbl">Approval Rate</div></div>'
+        '</div>'
+        '<h3>Submission Trend (Last 6 Months)</h3>'
+        '<div class="trend">$trendBars</div>'
+        '<h3>Department Performance</h3>'
+        '<table><tr><th>Department</th><th>Submissions</th><th>Share</th></tr>$deptRows</table>'
+        '<div class="footer">Confidential &nbsp;·&nbsp; Innovation Excellence Portal &nbsp;·&nbsp; ${_todayLabel()}</div>'
+        '</div>'
+        '<script>window.onload=function(){window.print();}</script>'
+        '</body></html>';
+
+    js.context['__printHtml'] = html;
+    js.context.callMethod('eval', [
+      '(function(){'
+          '  var blob=new Blob([window.__printHtml],{type:"text/html"});'
+          '  var url=URL.createObjectURL(blob);'
+          '  var iframe=document.createElement("iframe");'
+          '  iframe.style.display="none";'
+          '  iframe.src=url;'
+          '  document.body.appendChild(iframe);'
+          '  iframe.onload=function(){'
+          '    iframe.contentWindow.print();'
+          '    setTimeout(function(){'
+          '      document.body.removeChild(iframe);'
+          '      URL.revokeObjectURL(url);'
+          '    },1000);'
+          '  };'
+          '  window.__printHtml=null;'
+          '})()',
+    ]);
   }
 
   // ── Build ──────────────────────────────────────────────────────────────────
@@ -896,131 +1020,6 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     );
   }
 
-  // ── fl_chart: Main dept bar chart (left panel) ────────────────────────────
-
-  Widget _buildBarChart(BuildContext context) {
-    final t = TC.of(context);
-    if (_deptBars.isEmpty) {
-      return Container(
-        decoration: BoxDecoration(
-          color: t.bg,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Center(
-          child: Text(
-            'No data yet',
-            style: TextStyle(color: t.muted, fontSize: 12),
-          ),
-        ),
-      );
-    }
-    final maxVal = _deptBars
-        .map((d) => d['pts'] as int)
-        .reduce((a, b) => a > b ? a : b)
-        .toDouble();
-    return BarChart(
-      BarChartData(
-        alignment: BarChartAlignment.spaceAround,
-        maxY: maxVal * 1.3,
-        gridData: FlGridData(
-          show: true,
-          drawVerticalLine: false,
-          getDrawingHorizontalLine: (_) => FlLine(color: t.div, strokeWidth: 1),
-        ),
-        titlesData: FlTitlesData(
-          leftTitles: const AxisTitles(
-            sideTitles: SideTitles(showTitles: false),
-          ),
-          rightTitles: const AxisTitles(
-            sideTitles: SideTitles(showTitles: false),
-          ),
-          topTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 20,
-              getTitlesWidget: (v, _) {
-                final i = v.toInt();
-                if (i < 0 || i >= _deptBars.length) return const SizedBox();
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Text(
-                    '${_deptBars[i]['pts']}',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: t.text,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          bottomTitles: AxisTitles(
-            sideTitles: SideTitles(
-              showTitles: true,
-              reservedSize: 32,
-              getTitlesWidget: (v, _) {
-                final i = v.toInt();
-                if (i < 0 || i >= _deptBars.length) return const SizedBox();
-                final name = _deptBars[i]['name'] as String;
-                final short = name.length > 6
-                    ? '${name.substring(0, 5)}..'
-                    : name;
-                return Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Text(
-                    short,
-                    style: TextStyle(fontSize: 9, color: t.muted),
-                    textAlign: TextAlign.center,
-                  ),
-                );
-              },
-            ),
-          ),
-        ),
-        borderData: FlBorderData(show: false),
-        barGroups: _deptBars
-            .asMap()
-            .entries
-            .map(
-              (e) => BarChartGroupData(
-                x: e.key,
-                barRods: [
-                  BarChartRodData(
-                    toY: (e.value['pts'] as int).toDouble(),
-                    color: e.value['color'] as Color,
-                    width: 32,
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(5),
-                    ),
-                    backDrawRodData: BackgroundBarChartRodData(
-                      show: true,
-                      toY: maxVal * 1.3,
-                      color: t.div.withOpacity(0.3),
-                    ),
-                  ),
-                ],
-              ),
-            )
-            .toList(),
-        barTouchData: BarTouchData(
-          touchTooltipData: BarTouchTooltipData(
-            getTooltipItem: (g, _, rod, _) => BarTooltipItem(
-              '${_deptBars[g.x]['name']}\n${rod.toY.toInt()} innovations',
-              const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ),
-      ),
-      duration: const Duration(milliseconds: 500),
-      curve: Curves.easeInOut,
-    );
-  }
-
   // ── Legend helper ──────────────────────────────────────────────────────────
 
   Widget _buildLegend(BuildContext context, Color color, String label) {
@@ -1071,7 +1070,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                   ),
                 ),
                 ElevatedButton.icon(
-                  onPressed: () {},
+                  onPressed: _loading ? null : _exportAnalytics,
                   icon: const Icon(Icons.download, size: 14),
                   label: const Text('Export', style: TextStyle(fontSize: 12)),
                   style: ElevatedButton.styleFrom(

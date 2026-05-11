@@ -77,7 +77,15 @@ class _MyAppState extends State<MyApp> {
         GoRoute(
           path: '/innovations/add',
           builder: (_, state) {
-            final role = state.extra as String?;
+            final extra = state.extra;
+            // Edit mode: extra is a Map with 'role' and 'innovation'
+            if (extra is Map<String, dynamic>) {
+              final role = extra['role'] as String? ?? 'admin';
+              final innovation = extra['innovation'];
+              return AddInnovationScreen(role: role, innovation: innovation);
+            }
+            // Add mode: extra is just the role string
+            final role = extra as String?;
             if (role != null) return AddInnovationScreen(role: role);
             return _RoleAwareScreen(
               builder: (r) => AddInnovationScreen(role: r),
