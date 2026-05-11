@@ -249,7 +249,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
         'Last 3 Months' => 3,
         'Last 6 Months' => 6,
         'This Year' => 12,
-        _ => 6, // default / Custom Range
+        _ => 6,
       };
 
       Map<String, int> rawCounts;
@@ -372,6 +372,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     setState(() => _isGenerating = true);
     try {
       // 1. Check for duplicates directly from DB (not stale local list)
+      //    Block if same report type AND same date range already exists today.
       final todayStr = DateTime.now().toLocal().toString().substring(0, 10);
       final freshReports = await ReportService.fetchAll(
         scopeRole: widget.role == 'admin' ? null : widget.role,
@@ -380,38 +381,28 @@ class _ReportsScreenState extends State<ReportsScreen> {
           .where(
             (r) =>
                 (r.reportType ?? '') == selectedReportType &&
+                (r.dateRange ?? '') == selectedDateRange &&
                 (r.createdAt?.toLocal().toString().substring(0, 10) ?? '') ==
                     todayStr,
           )
           .toList();
 
       if (existing.isNotEmpty && mounted) {
-        // Show dialog while still holding the _isGenerating lock
-        final proceed = await showDialog<bool>(
-          context: context,
-          builder: (_) => AlertDialog(
-            title: const Text('Report Already Exists'),
+        // Hard block — same type + same date range already generated today.
+        // Just update the local list so the user can see it in the table.
+        setState(() => _reports = freshReports);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
             content: Text(
-              'You already generated "$selectedReportType" today. '
-              'Generate another copy?',
+              '"$selectedReportType ($selectedDateRange)" was already generated today. '
+              'Find it in the reports list below.',
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('Cancel'),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('Generate Anyway'),
-              ),
-            ],
+            backgroundColor: AppTheme.warning,
+            duration: const Duration(seconds: 4),
           ),
         );
-        if (proceed != true) {
-          // User cancelled — unlock and bail out; do NOT generate
-          if (mounted) setState(() => _isGenerating = false);
-          return;
-        }
+        if (mounted) setState(() => _isGenerating = false);
+        return;
       }
 
       // 2. Save to DB as Processing, then immediately mark Ready
@@ -864,7 +855,6 @@ class _ReportsScreenState extends State<ReportsScreen> {
                               'Last 3 Months',
                               'Last 6 Months',
                               'This Year',
-                              'Custom Range',
                             ]
                             .map(
                               (v) => DropdownMenuItem(
