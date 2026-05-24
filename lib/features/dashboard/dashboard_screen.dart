@@ -5,6 +5,7 @@ import '../../core/services/auth_service.dart';
 import '../../core/services/innovation_service.dart';
 import '../../widgets/common/app_layout.dart';
 import '../../widgets/common/kpi_card.dart';
+import '../innovations/add_innovation_screen.dart' show kDepartments;
 
 class DashboardScreen extends StatelessWidget {
   final String role;
@@ -832,13 +833,7 @@ class _DashboardContentState extends State<_DashboardContent> {
                 children: [
                   _buildDropdown(
                     context,
-                    [
-                      'All Departments',
-                      'Engineering',
-                      'Computer Science',
-                      'Management',
-                      'Arts',
-                    ],
+                    ['All Departments', ...kDepartments],
                     _selectedDept,
                     (v) => setState(() => _selectedDept = v!),
                   ),
