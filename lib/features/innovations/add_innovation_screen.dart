@@ -6,6 +6,16 @@ import '../../core/services/auth_service.dart';
 import '../../core/services/innovation_service.dart';
 import '../../widgets/common/app_layout.dart';
 
+// Single source of truth for departments — used everywhere
+const kDepartments = [
+  'Engineering',
+  'Computer Science',
+  'Management',
+  'Arts',
+  'Administration',
+  'Information Tech',
+];
+
 class AddInnovationScreen extends StatefulWidget {
   final String role;
   final Innovation? innovation;
@@ -59,13 +69,6 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
     'Service',
     'Product',
   ];
-  final _departments = [
-    'Engineering',
-    'Computer Science',
-    'Management',
-    'Arts',
-    'Administration',
-  ];
 
   @override
   void dispose() {
@@ -92,6 +95,11 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
       final uid = AuthService.currentUserId;
       if (uid == null) throw Exception('Not authenticated');
 
+      // FIX 1: Store submitter name at creation time so it persists
+      // even if the user is later deleted
+      final profile = await AuthService.getMyProfile();
+      final myName = profile?.fullName ?? 'Unknown';
+
       final innovation = Innovation(
         title: _titleController.text.trim(),
         description: _descController.text.trim(),
@@ -99,6 +107,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
         department: _selectedDept,
         status: draft ? 'draft' : 'pending',
         submittedBy: uid,
+        submitterName: myName,
         fundingAmount: double.tryParse(_fundingController.text) ?? 0,
       );
 
@@ -220,7 +229,8 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                                 style: TextStyle(fontSize: 13, color: t.muted),
                               ),
                               decoration: _inputDec(context, ''),
-                              items: _departments
+                              // FIX 3: Use kDepartments constant
+                              items: kDepartments
                                   .map(
                                     (d) => DropdownMenuItem(
                                       value: d,
@@ -470,7 +480,7 @@ class _AddInnovationScreenState extends State<AddInnovationScreen> {
                     ),
                 ],
               ),
-              ?trailing,
+              if (trailing != null) trailing,
             ],
           ),
           const SizedBox(height: 16),

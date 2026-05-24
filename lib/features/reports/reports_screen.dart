@@ -290,17 +290,33 @@ class _ReportsScreenState extends State<ReportsScreen> {
       final points = <_MonthPoint>[];
 
       if (selectedDateRange == 'Last 30 Days') {
-        // Show 4 weekly buckets instead of 1 monthly slot
+        // Use day-level data for accurate weekly bucketing
+        Map<String, int> dailyCounts;
+        if (widget.role == 'admin') {
+          dailyCounts = await InnovationService.fetchDailyCount(daysBack: 30);
+        } else if (widget.role == 'faculty' && profile?.department != null) {
+          dailyCounts = await InnovationService.fetchDailyCount(
+            daysBack: 30,
+            department: profile!.department,
+          );
+        } else if (widget.role == 'student' && uid != null) {
+          dailyCounts = await InnovationService.fetchDailyCount(
+            daysBack: 30,
+            submittedByUuid: uid,
+          );
+        } else {
+          dailyCounts = {};
+        }
+
+        // Sum daily counts into 4 weekly buckets
         for (int week = 3; week >= 0; week--) {
-          final weekStart = now.subtract(Duration(days: (week + 1) * 7));
-          final weekEnd = now.subtract(Duration(days: week * 7));
-          // Count submissions in this 7-day window from rawCounts
-          // rawCounts keys are 'YYYY-MM', so we sum by matching month
-          final weekKey =
-              '${weekStart.year}-${weekStart.month.toString().padLeft(2, '0')}';
-          // Approximate: split monthly count evenly across 4 weeks
-          final monthTotal = rawCounts[weekKey] ?? 0;
-          final weekCount = (monthTotal / 4).ceil();
+          int weekCount = 0;
+          for (int day = 0; day < 7; day++) {
+            final d = now.subtract(Duration(days: week * 7 + day));
+            final key =
+                '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+            weekCount += dailyCounts[key] ?? 0;
+          }
           final label = 'W${4 - week}';
           points.add(_MonthPoint(label: label, count: weekCount));
         }
@@ -1105,13 +1121,26 @@ class _ReportsScreenState extends State<ReportsScreen> {
                   ),
                 ],
                 const SizedBox(height: 16),
-                Text(
-                  'Growth Trends (6 Months)',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: t.text,
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Growth Trends',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: t.text,
+                      ),
+                    ),
+                    InkWell(
+                      onTap: _loadChartData,
+                      borderRadius: BorderRadius.circular(4),
+                      child: Padding(
+                        padding: const EdgeInsets.all(4),
+                        child: Icon(Icons.refresh, size: 16, color: t.muted),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 SizedBox(height: 100, child: _buildMiniLineChart(t)),

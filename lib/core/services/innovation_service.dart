@@ -153,6 +153,43 @@ class InnovationService {
     return counts;
   }
 
+  /// Returns a map of { 'YYYY-MM-DD' → count } for the last [daysBack] days.
+  /// Used for accurate weekly bucketing in the Last 30 Days chart.
+  static Future<Map<String, int>> fetchDailyCount({
+    int daysBack = 30,
+    String? department,
+    String? submittedByUuid,
+  }) async {
+    final cutoff = DateTime.now()
+        .subtract(Duration(days: daysBack))
+        .toIso8601String();
+
+    var query = sb
+        .from('innovations')
+        .select('created_at')
+        .gte('created_at', cutoff);
+
+    if (department != null) query = query.eq('department', department);
+    if (submittedByUuid != null) {
+      query = query.eq('submitted_by', submittedByUuid);
+    }
+
+    final data = await query as List<dynamic>;
+
+    // Bucket by 'YYYY-MM-DD'
+    final counts = <String, int>{};
+    for (final row in data) {
+      final raw = (row as Map<String, dynamic>)['created_at'];
+      if (raw == null) continue;
+      final dt = DateTime.tryParse(raw.toString());
+      if (dt == null) continue;
+      final key =
+          '${dt.year}-${dt.month.toString().padLeft(2, '0')}-${dt.day.toString().padLeft(2, '0')}';
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+    return counts;
+  }
+
   /// Returns a map of { 'YYYY-MM' → count } for submissions in the last
   /// [monthsBack] months. Optionally scoped to a department or a user uuid.
   ///

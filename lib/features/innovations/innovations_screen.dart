@@ -233,6 +233,7 @@ class _InnovationsScreenState extends State<InnovationsScreen> {
             'Management',
             'Arts',
             'Administration',
+            'Information Tech',
           ],
           _selectedDept,
           (v) => setState(() => _selectedDept = v!),

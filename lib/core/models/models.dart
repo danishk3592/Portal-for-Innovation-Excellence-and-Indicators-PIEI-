@@ -81,8 +81,10 @@ class Innovation {
     type: m['type'] as String?,
     fundingAmount: double.tryParse(m['funding_amount']?.toString() ?? '0') ?? 0,
     submittedBy: m['submitted_by'] as String?,
+    // Read from joined profiles first, fallback to stored submitter_name column
     submitterName:
-        (m['profiles'] as Map<String, dynamic>?)?['full_name'] as String?,
+        (m['profiles'] as Map<String, dynamic>?)?['full_name'] as String? ??
+        m['submitter_name'] as String?,
     submitterRole:
         (m['profiles'] as Map<String, dynamic>?)?['role']
             as String?, // ADD THIS LINE
@@ -103,6 +105,8 @@ class Innovation {
     'type': type,
     'funding_amount': fundingAmount,
     'submitted_by': submittedBy,
+    'submitter_name':
+        submitterName, // FIX 1: persist name so it survives user deletion
     'review_note': reviewNote,
     'created_by':
         0, // legacy int column — keep as 0, real author tracked via submitted_by uuid
