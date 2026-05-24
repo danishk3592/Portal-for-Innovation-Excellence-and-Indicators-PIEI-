@@ -265,14 +265,15 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
     setState(() => _saving = true);
     try {
-      // Supabase password update (requires user to be signed in)
-      await AuthService.updatePassword(_newPassCtrl.text);
+      // Re-authenticates with oldPassword before updating — required by
+      // Supabase to guard against stale-session password changes.
+      await AuthService.updatePassword(_oldPassCtrl.text, _newPassCtrl.text);
       setState(() => _saving = false);
       if (mounted) Navigator.pop(context);
       _snack('Password updated successfully!');
     } catch (e) {
       setState(() => _saving = false);
-      _snack('Failed: $e');
+      _snack('Failed: ${e.toString().replaceAll('Exception: ', '')}');
     }
   }
 

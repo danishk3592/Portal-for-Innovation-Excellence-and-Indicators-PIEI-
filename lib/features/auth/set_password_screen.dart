@@ -1,12 +1,11 @@
+import 'dart:async';
+// ignore: avoid_web_libraries_in_flutter
+import 'dart:html' as html;
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/constants/app_theme.dart';
 
-/// Shown after an invited user clicks the email link.
-/// main.dart already called getSessionFromUrl() before runApp(),
-/// so by the time this screen renders the Supabase session is established.
-/// We just read the current user and show the password fields.
 class SetPasswordScreen extends StatefulWidget {
   const SetPasswordScreen({super.key});
 
@@ -27,7 +26,7 @@ class _SetPasswordScreenState extends State<SetPasswordScreen> {
   @override
   void initState() {
     super.initState();
-    _checkSession();
+    _exchangeToken();
   }
 
   @override
@@ -37,19 +36,24 @@ class _SetPasswordScreenState extends State<SetPasswordScreen> {
     super.dispose();
   }
 
-  Future<void> _checkSession() async {
-    // Small delay — Supabase needs a tick to propagate the session
-    // that was established in main.dart via getSessionFromUrl()
-    await Future.delayed(const Duration(milliseconds: 500));
+  Future<void> _exchangeToken() async {
+    // Supabase Flutter auto-exchanges the token from the URL fragment
+    // We just need to wait briefly for it to complete
+    for (int i = 0; i < 20; i++) {
+      await Future.delayed(const Duration(milliseconds: 300));
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user != null && mounted) {
+        setState(() {
+          _sessionReady = true;
+          _email = user.email ?? '';
+          _error = null;
+        });
+        return;
+      }
+    }
 
-    final user = Supabase.instance.client.auth.currentUser;
-    if (user != null && mounted) {
-      setState(() {
-        _sessionReady = true;
-        _email = user.email ?? '';
-        _error = null;
-      });
-    } else if (mounted) {
+    // Still no session after 6 seconds
+    if (mounted) {
       setState(
         () => _error =
             'Invalid or expired invite link.\n'
@@ -77,11 +81,20 @@ class _SetPasswordScreenState extends State<SetPasswordScreen> {
     });
 
     try {
-      await Supabase.instance.client.auth.updateUser(
+      final response = await Supabase.instance.client.auth.updateUser(
         UserAttributes(password: password),
       );
+
+      if (response.user == null) {
+        throw Exception(
+          'Password update failed — the invite link may have expired.',
+        );
+      }
+
       if (mounted) {
-        await Supabase.instance.client.auth.signOut();
+        // Sign out ONLY this invite session — does not affect admin at all
+        await Supabase.instance.client.auth.signOut(scope: SignOutScope.local);
+
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -96,7 +109,7 @@ class _SetPasswordScreenState extends State<SetPasswordScreen> {
     } on AuthException catch (e) {
       setState(() {
         _loading = false;
-        _error = e.message;
+        _error = 'Failed to set password: ${e.message}';
       });
     } catch (e) {
       setState(() {
@@ -129,7 +142,6 @@ class _SetPasswordScreenState extends State<SetPasswordScreen> {
               ],
             ),
             child: !_sessionReady && _error == null
-                // Loading
                 ? Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -141,7 +153,6 @@ class _SetPasswordScreenState extends State<SetPasswordScreen> {
                       ),
                     ],
                   )
-                // Content
                 : Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -273,7 +284,7 @@ class _SetPasswordScreenState extends State<SetPasswordScreen> {
                         ],
                       ],
 
-                      // Password fields (only when session ready)
+                      // Password fields
                       if (_sessionReady) ...[
                         const SizedBox(height: 20),
                         _field(

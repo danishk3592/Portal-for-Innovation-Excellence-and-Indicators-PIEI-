@@ -2,7 +2,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:innovation/app.dart';
-
 // ignore: avoid_web_libraries_in_flutter
 import 'dart:html' as html;
 
@@ -14,37 +13,34 @@ Future<void> main() async {
     anonKey: 'sb_publishable_ZMVu2_TcTz4NkDZv5q79DQ_7V9t6jsJ',
   );
 
-  // ── Invite / recovery link handler ──────────────────────────────────────
-  // When an invited user clicks the email link, the URL looks like:
-  //   localhost:5000/#access_token=eyJ...&type=invite
-  //
-  // go_router 17 sees the fragment as a route path → assertion crash.
-  //
-  // Fix: BEFORE go_router starts, intercept the URL in main():
-  //   1. Call getSessionFromUrl() so Supabase exchanges token → session
-  //   2. Rewrite browser URL to localhost:5000/#/set-password (clean path)
-  //   3. MyApp._hasAuthToken() now reads the session, not the URL fragment
-  // ────────────────────────────────────────────────────────────────────────
   if (kIsWeb) {
     final href = html.window.location.href;
     if (href.contains('access_token=')) {
-      final uri = Uri.parse(href);
+      final fragment = Uri.parse(href).fragment;
+      final params = Uri.splitQueryString(fragment);
+      final tokenType = params['type'] ?? '';
 
-      // Step 1: exchange token for session
-      try {
-        await Supabase.instance.client.auth.getSessionFromUrl(uri);
-      } catch (_) {
-        // Ignore — SetPasswordScreen will handle the error state
+      if (tokenType == 'invite' || tokenType == 'recovery') {
+        final accessToken = params['access_token'] ?? '';
+        final refreshToken = params['refresh_token'] ?? '';
+
+        if (accessToken.isNotEmpty && refreshToken.isNotEmpty) {
+          try {
+            // setSession requires the REFRESH token, not the access token
+            await Supabase.instance.client.auth.setSession(refreshToken);
+          } catch (e) {
+            // ignore: avoid_print
+            print('setSession error: $e');
+          }
+        }
+
+        // Rewrite URL so go_router sees /set-password, not the token fragment
+        html.window.history.replaceState(
+          null,
+          '',
+          '${html.window.location.origin}/#/set-password',
+        );
       }
-
-      // Step 2: rewrite URL so go_router sees a clean path
-      // We navigate to /set-password directly via history API —
-      // no page reload, go_router never sees the token fragment
-      html.window.history.replaceState(
-        null,
-        '',
-        '${html.window.location.origin}/#/set-password',
-      );
     }
   }
 

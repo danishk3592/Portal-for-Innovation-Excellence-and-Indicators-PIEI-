@@ -28,6 +28,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
   }
 
   Future<void> _fetchUsers() async {
+    if (!mounted) return;
     setState(() {
       _isLoading = true;
       _error = null;
@@ -481,8 +482,6 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     );
   }
 
-  // ── ADD USER — InviteService.inviteUser → Edge Function ───────────────────
-
   void _showAddUserDialog(BuildContext context) {
     final nameCtrl = TextEditingController();
     final emailCtrl = TextEditingController();
@@ -495,8 +494,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       context: context,
       barrierDismissible: false,
       builder: (_) => StatefulBuilder(
-        builder: (context, set) {
-          final t = TC.of(context);
+        builder: (ctx, set) {
+          final t = TC.of(ctx);
           return AlertDialog(
             backgroundColor: t.card,
             title: Row(
@@ -515,7 +514,6 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Info banner
                   Container(
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
@@ -537,8 +535,6 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-
-                  // Error
                   if (err != null) ...[
                     Container(
                       padding: const EdgeInsets.all(10),
@@ -571,8 +567,6 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                     ),
                     const SizedBox(height: 12),
                   ],
-
-                  // Name
                   TextField(
                     controller: nameCtrl,
                     style: TextStyle(color: t.text),
@@ -589,8 +583,6 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-
-                  // Email
                   TextField(
                     controller: emailCtrl,
                     keyboardType: TextInputType.emailAddress,
@@ -610,8 +602,6 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                     ),
                   ),
                   const SizedBox(height: 12),
-
-                  // Role
                   DropdownButtonFormField<String>(
                     initialValue: role,
                     dropdownColor: t.card,
@@ -641,8 +631,6 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                     onChanged: (v) => set(() => role = v!),
                   ),
                   const SizedBox(height: 12),
-
-                  // Department
                   DropdownButtonFormField<String>(
                     initialValue: dept,
                     dropdownColor: t.card,
@@ -681,7 +669,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
             ),
             actions: [
               TextButton(
-                onPressed: sending ? null : () => Navigator.pop(context),
+                onPressed: sending ? null : () => Navigator.pop(ctx),
                 child: const Text('Cancel'),
               ),
               ElevatedButton.icon(
@@ -709,7 +697,9 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                             role: role,
                             department: dept,
                           );
-                          if (context.mounted) Navigator.pop(context);
+                          // Close dialog first
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          // Then refresh — check mounted on the screen state
                           await _fetchUsers();
                           if (mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -721,10 +711,15 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                             );
                           }
                         } catch (e) {
-                          set(() {
-                            sending = false;
-                            err = e.toString().replaceFirst('Exception: ', '');
-                          });
+                          if (ctx.mounted) {
+                            set(() {
+                              sending = false;
+                              err = e.toString().replaceFirst(
+                                'Exception: ',
+                                '',
+                              );
+                            });
+                          }
                         }
                       },
                 icon: sending
@@ -746,8 +741,6 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     );
   }
 
-  // ── EDIT USER ─────────────────────────────────────────────────────────────
-
   void _showEditUserDialog(BuildContext context, Profile u) {
     final nameCtrl = TextEditingController(text: u.fullName);
     String role = u.role ?? 'student';
@@ -756,7 +749,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
     showDialog(
       context: context,
       builder: (_) => StatefulBuilder(
-        builder: (context, set) => AlertDialog(
+        builder: (ctx, set) => AlertDialog(
           title: const Text('Edit User'),
           content: SizedBox(
             width: 400,
@@ -814,7 +807,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
+              onPressed: () => Navigator.pop(ctx),
               child: const Text('Cancel'),
             ),
             ElevatedButton(
@@ -825,12 +818,16 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                   role: role,
                   department: dept,
                 );
-                if (context.mounted) {
-                  Navigator.pop(context);
-                  _fetchUsers();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('User updated successfully!')),
-                  );
+                if (ctx.mounted) {
+                  Navigator.pop(ctx);
+                  await _fetchUsers();
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('User updated successfully!'),
+                      ),
+                    );
+                  }
                 }
               },
               child: const Text('Save Changes'),
@@ -840,8 +837,6 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
       ),
     );
   }
-
-  // ── DELETE USER — InviteService.deleteUser → Edge Function ────────────────
 
   void _confirmDelete(BuildContext context, Profile u) {
     bool deleting = false;
@@ -878,7 +873,7 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                       try {
                         await InviteService.deleteUser(u.id);
                         if (ctx.mounted) Navigator.pop(ctx);
-                        _fetchUsers();
+                        await _fetchUsers();
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(
@@ -890,8 +885,8 @@ class _UserManagementScreenState extends State<UserManagementScreen> {
                           );
                         }
                       } catch (e) {
-                        set(() => deleting = false);
                         if (ctx.mounted) {
+                          set(() => deleting = false);
                           ScaffoldMessenger.of(ctx).showSnackBar(
                             SnackBar(
                               content: Text('Failed to delete: $e'),

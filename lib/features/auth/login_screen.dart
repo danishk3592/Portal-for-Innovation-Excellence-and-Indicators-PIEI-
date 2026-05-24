@@ -380,20 +380,17 @@ class _LoginScreenState extends State<LoginScreen> {
                           children: [
                             _label('Password', t),
                             TextButton(
-                              onPressed: () {},
+                              onPressed: () =>
+                                  _showForgotPasswordDialog(context),
                               style: TextButton.styleFrom(
                                 padding: EdgeInsets.zero,
                                 minimumSize: Size.zero,
                               ),
-                              child: TextButton(
-                                onPressed: () =>
-                                    _showForgotPasswordDialog(context),
-                                child: Text(
-                                  'Forgot Password?',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: t.primary,
-                                  ),
+                              child: Text(
+                                'Forgot Password?',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: t.primary,
                                 ),
                               ),
                             ),
